@@ -30,18 +30,18 @@ This file is for the fork only: leave it out of upstream PRs.
 Parts already on main drop out: delivery by send result, Garmin state on the
 main thread, forecast format per watch app, and the SwiftUI settings (546e8fc).
 
-1. **Small fixes**: COB rounded to 2 decimals (2aff06f), drop the
+1. **Small fixes** (merged, #11): COB rounded to 2 decimals (2aff06f), drop the
    `PluginComingSoon` key (1807013).
-2. **Several datafields + LoopGraph**, display only. Covers:
+2. **Several datafields + LoopGraph** (merged, #12), display only. Covers:
    - up to 3 datafields, carrying over the old single choice;
    - a legacy key that never names LoopGraph (7d0d704);
    - mountrcg's predicted-glucose keys (6750382), each pair with its own date
      (2d527a5);
    - LoopGraph under both IDs (from 8189071).
-3. **Command protocol, not wired in**: envelope, router, request cache, command
-   store, with their tests. No behaviour change.
-4. **Non-insulin commands**, behind *Enable Watch Commands* (off by default).
-   Covers:
+3. **Command protocol, not wired in** (merged, #13): envelope, router, request
+   cache, command store, with their tests. No behaviour change.
+4. **Non-insulin commands**, in two PRs (4a and 4b, see below), behind *Enable
+   Watch Commands* (off by default). Covers:
    - carbs, overrides, temp targets and presets;
    - one command app with ownerMode notices (9383437);
    - stand-down when the plugin is deleted (f26d7cf);
@@ -51,6 +51,138 @@ main thread, forecast format per watch app, and the SwiftUI settings (546e8fc).
 5. **Bolus and meal bolus**: waits for the prerequisites below.
 6. **Settings wording and dialogs**: footers, delete confirmation, the
    watchface-change flow (61e1ed0, bb331dd, 1b144ab, e8d9f07, ff6ac80).
+
+## PRs we depend on
+
+dabear's, not ours. The plugin type isn't in LoopKit or Loop until they merge, so our
+plugin reaches users only after them. Status on 2026-12-11: all three open.
+
+- [LoopKit#684](https://github.com/LoopKit/LoopKit/pull/684): the plugin type every
+  call to the host goes through. ps2 requested changes on 2026-12-09 (SwiftUI); dabear
+  made them and asked for another look.
+- [Loop#2646](https://github.com/LoopKit/Loop/pull/2646): Loop as the host. Waits for
+  LoopKit#684.
+- [LoopWorkspace#569](https://github.com/LoopKit/LoopWorkspace/pull/569): puts them
+  together and adds the Pebble plugin.
+
+**Read the new commits and comments on all three before starting a part**, and again
+before opening its PR. An API change there means moving our host branches, the Kit tests
+`host_ref` and the kit together. Raise API questions with dabear; don't work around them.
+
+Open there and touching part 4: whether carb entries should carry fat and protein for
+Trio (LoopKit#684, 2026-12-11). dabear leans towards a separate call that Loop hides. It
+could change the carb call in 4b; 4a only sees our own `GarminCommandHost`.
+
+## Part 4 in detail (written 2026-12-12)
+
+dabear's main is b497440. #7's code is on `upstream/garmin-watch-commands`; line
+numbers below are from its tip. mountrcg's Tai `dev` was compared with the port on
+2026-12-12: no command changes to bring over. Its delivery recovery is not merged
+there (see Later).
+
+Split in two, so main never has a switch that does nothing:
+
+- **4a, branch `command-processor`**: the processor and its tests, not connected.
+- **4b, branch `watch-commands`**: the switch, the command app, the connection.
+
+### Rules for both
+
+- Bolus and meal bolus are refused, with nothing logged: "Boluses from the watch
+  aren't supported. No bolus was delivered." #7's text points at a switch that
+  doesn't exist yet. Nothing from #7's bolus path comes along.
+- **Request window: 30 s for every command (proposed, the user still has to
+  confirm it).** #7 and Tai use 2 minutes. Loop's Apple Watch app uses 30 s for
+  boluses and carbs (`WatchDataManager.addCarbEntryAndBolusFromWatchMessage`) and
+  checks no age for presets. ps2 raised it for boluses, "not blocking". mountrcg
+  measured about 1 s for delivery. The risk is a watch clock more than 30 s behind
+  the phone: every command would be refused. Check it on the fenix in 4b.
+- Commands dated up to 60 s ahead still run, as in #7.
+- Trio is AGPL-3.0-or-later since 1.0.2.133 and the kit is MIT: copy no newer
+  Trio code into the kit.
+- Kit tests: `kit_ref` = the branch, `host` = loop, `host_ref` =
+  `kit-tests-loopkit-f08c462`.
+
+### 4a: the processor
+
+`git switch --no-track -c command-processor upstream/main`. Copy from #7 and trim,
+as in part 3, with dabear as co-author. Two commits, each building by itself:
+
+**Commit 1, the stored setting and the command app**
+
+- `GarminWatchSettings.swift`: `isCommandControlEnabled` (off; missing or unreadable
+  decodes as off), `GarminWatchControls` and `GarminCommandApp`. Without
+  `isBolusCommandEnabled` and its `didSet`. Take nothing else from #7's version of
+  this file: main has its own datafield, history and forecast code since part 2.
+- `LICENSE`: #7's "Copyright (c) 2026 Tai contributors" line. Part 3 should have had
+  it. Name only what is in main: the watch commands.
+- Tests: `GarminWatchSettingsTests` with only the command tests (from 51, 67, 100,
+  249), and `GarminCommandAppTests` with only its first suite (10 to 58, without
+  "The bolus switch does not change the command app").
+
+**Commit 2, the processor**, added to `GarminCommandProcessor.swift`:
+
+- `GarminCommandHost` without `deliverBolus`, `maximumBolus`, `supportedBolusVolumes`
+  and `latestGlucoseDate`.
+- `GarminCommandAuthorization` without the bolus switch.
+- `GarminCommandProcessor`: `process`, `presets`, the checks, carbs, overrides, temp
+  targets, the messages they use. Without `GarminCommandInsulinLane`,
+  `minimumBolusInterval`, `maximumGlucoseAge`, `mealBolus…`, `bolus…`,
+  `beforeCarbs`, `afterCarbs`, `mayHaveReachedPump`.
+- **Insulin is refused at the top of `process`, before the request cache.** The cache
+  saves every bolus it admits to `UserDefaults`, so a refused one must not reach it.
+- `maximumCommandAge` is 30 s, with a comment that says why.
+- `presets()` reports bolus off, `maxBolus` 0 and `bolusIncrement` 0.05, never 0: the
+  watch apps step their picker by it.
+- `SmartwatchActionError` cases that are only about boluses use the action's own
+  failure text. Keep the `switch` without a `default`, so a new LoopKit case shows up.
+
+Tests, `GarminCommandProcessorTests` (line numbers in #7):
+
+- Keep: 99, 112, 148, 169, 206, 226, 245, 253, 266, 276, 285, 294, 302, 311, 316,
+  330, 503, 512, 522, 537, 546, 557, 566, 576, 582, 589, 597, 610, 628, 641, 687
+  (carbs only), 704, 721, 733, 782, 862. Use carbs where they use a bolus, the
+  30 s limits in 99 (-61, -60, 0, 30, 31), and drop the bolus commands and bolus
+  switch from 112, 148, 253 and 862.
+- Add: bolus and meal bolus are refused, the host isn't called and the store stays
+  empty; `presets()` reports bolus off.
+- Leave for part 5: 129, 138 (redo with the command switch), 340 to 499, 662, 676,
+  746, 768, 799, 820, 846, and `GarminBolusChecksTests`.
+- Helpers: `GarminFakeCommandHost` without its bolus members, `GarminTestGate`,
+  `GarminLogLines`. `GarminTestClock` is in main already: don't define it twice.
+  `garminEventually` and `GarminProcessorRig` are for part 5.
+
+Project file, by hand with #7's IDs (build file / file reference):
+
+- `GarminCommandProcessorTests.swift` F92AA15E6973E932ED3F6C0D / 8EEA848DBBF332512D52D4FD
+- `GarminWatchSettingsTests.swift` 538F2C5A8AFE18031D2C7474 / 81C47ACCE51A829ABAB17EBB
+- `GarminCommandAppTests.swift` EFC224DAE2430A3B75E29B3C / 0ADA1B44113C2086C5064318
+
+Done when: Kit tests pass, nothing outside the tests creates a processor, and the PR
+to dabear's main has dabear and ps2 as reviewers. Nothing to test on a watch.
+
+### 4b: turning it on
+
+Starts from main once 4a is merged. Main's manager changed in part 2, so #7's manager
+code has to be fitted in by hand, not copied.
+
+- The *Enable Watch Commands* switch in the settings, with its footer.
+- WatchControls registered while it is the command app; messages through the router;
+  replies only to the app that asked.
+- `GarminCommandHost` on the manager (#7, 1130 on), with the watch's `RemoteRequest`
+  passed with carb entries (6627b6d, afb57ee).
+- ownerMode notices (9383437): `Request.ownerMode`, the keys `active` and `owner`,
+  `commandAppNotice` and its three envelope tests, all left out of part 3.
+- Stand-down when the command app changes or the plugin is deleted (f26d7cf), presets
+  only for the command app (8d84421), only state while commands are off (f39ac2a).
+- `settingsWillChange` before new settings are stored, `revokeAll` on delete.
+- README, and the second suite of `GarminCommandAppTests` (207 on).
+- Likely two or three commits: host and router, then notices and stand-down, then the
+  switch last.
+
+Test on the fenix 9 Pro with Trio: carbs, override and temp target start and stop, the
+same request twice, commands off, the wrong app, the 30 s window and the watch's clock.
+With Loop too, once `LoopWorkspaceGarminTest` has the newer LoopKit, Loop and
+LupedSmartwatchKit that `TrioGarminTest` got on 2026-12-12.
 
 ## Part 5 prerequisites (ps2's review, 2026-12-06)
 
