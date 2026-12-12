@@ -184,6 +184,31 @@ same request twice, commands off, the wrong app, the 30 s window and the watch's
 With Loop too, once `LoopWorkspaceGarminTest` has the newer LoopKit, Loop and
 LupedSmartwatchKit that `TrioGarminTest` got on 2026-12-12.
 
+### After 4b: commands in Trio App and Loop App (fork only)
+
+The user's own command apps, in the look already refined. 4a and 4b name only
+Complication and WatchControls because dabear's main has neither app; the checks and
+the connection are the same for every command app.
+
+- **Kit, on `trio-app`** once 4b is merged there: Trio App and Loop App as
+  `GarminCommandApp` cases, with their IDs in `appUUIDs`, and tests. The Watch App
+  setting (0aa1398) decides: `watchApp` can be the command app while `isWatchAppEnabled`
+  is on. Commands are only accepted from the app that fits the host (`GarminHost`); an
+  unknown host uses the app the user chose. Until then the phone refuses theirs
+  ("Commands are handled by another watch app").
+- **To decide first:** the Watch App can now be on next to Complication as the
+  watchface, and only one may send commands. Suggested: the Watch App wins while it is
+  on, then Complication, then WatchControls.
+- **Watch apps (`GarminSmartwatchApp`)**: carb, override and temp target screens with
+  hold-to-confirm, in the shared code, sending the v1 message format from part 3 and
+  showing the phone's answer. They only ask for status today.
+- Bolus waits for part 5, as everywhere.
+- To dabear's main only once the two apps are there.
+
+Test on the watch as in 4b, Trio App with Trio and Loop App with Loop. Also check that
+WatchControls and Complication are refused while one of them is the command app, and
+that each host refuses the other host's app.
+
 ## Part 5 prerequisites (ps2's review, 2026-12-06)
 
 - LoopKit #684 (`recommendBolusForCarbs`) and #707 (`RemoteRequest`) merged
@@ -214,5 +239,3 @@ The rest of #7's bolus part comes along as is:
   amount and confirm time.
 - Tai PR #50's link re-registration after repeated DeviceNotAvailable or
   MaxRetries, with backoff and foreground only, as its own kit PR.
-- Commands in Trio App and Loop App. Commands must only be accepted from the app
-  that fits the host.
