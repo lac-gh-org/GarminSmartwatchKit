@@ -217,6 +217,45 @@ Test on the watch as in 4b, Trio App with Trio and Loop App with Loop. Also chec
 WatchControls and Complication are refused while one of them is the command app, and
 that each host refuses the other host's app.
 
+## Screens of Trio App and Loop App (fork only, designed 2026-12-12)
+
+As close to each project's Apple Watch app as a button-first watch allows. Apart from the
+commands menu above, none of this waits for part 4. Mockups, on the user's computer only:
+`button-first.png` and `loop-two-screens.png` in `GarminSmartwatchApp/bin/bauble-mockup`.
+
+**Trio App, first:** after its watch test and the Trio developer's answer on the mockup.
+Watch app only; the phone already sends what it needs.
+
+- **Screen 1, the bauble:** Trio's gradient ring and trend triangle, with the glucose
+  (white in range), the reading's age and the delta inside, and IOB and COB below.
+- **The loop ring around it:** green up to 5 minutes since the last loop, yellow from 6,
+  red after 10, with a glow on AMOLED only. Grey when the reading is stale or the loop
+  time unknown: the kit sends "31 minutes ago" for unknown, which must not show as red.
+  Check on the watch that it doesn't flicker yellow between updates.
+- **Screen 2, the graph:** the time in range arc and glucose row as now, over a taller
+  graph with 180 and 70 beside its lines. No IOB, COB or basal.
+- No basal on either screen, as Trio's Apple Watch app; the glance keeps it.
+- Up and down, or a swipe, switch screens. A reading stays stale at 12 minutes.
+
+**Loop App, after that:** once Loop on the phone has the new kit, so it can be tested.
+Two screens as well, switched as in Trio App, in the shared code: with everything below on
+one screen it was too crowded.
+
+- **Screen 1, the main screen:** Loop's circle, a big glucose number and the trend arrow
+  in one row; under it the reading's age and the delta, the predicted glucose, and IOB
+  and COB. The row is wide: check that it fits the smallest screens.
+- **Loop's circle:** green up to 6 minutes, then grey; a gap at the top when automatic
+  dosing is off, and then its color follows the reading's age instead of the loop's.
+  Needs a small kit change: send `isClosedLoop`, which the kit has but the watch doesn't
+  get. Loop also greys it on a device issue, which the kit isn't told.
+- **Predicted glucose** ("→ 105"), from `eventualBG`, already sent. If the arrow reads as
+  a trend on the watch: "Eventually 105".
+- **Screen 2, the graph:** as Trio App's, in Loop's look as now (dots, dashed forecast,
+  target band), with 180 and 70 beside it. No circle, IOB or COB.
+- No basal on either screen, as Loop's Apple Watch app never shows a rate; the glance
+  keeps it.
+- In the commands menu, Loop's own words: Presets, not Overrides and Temp targets.
+
 ## Part 5 prerequisites (ps2's review, 2026-12-06)
 
 - LoopKit #684 (`recommendBolusForCarbs`) and #707 (`RemoteRequest`) merged
