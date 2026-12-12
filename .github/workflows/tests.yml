@@ -8,7 +8,9 @@
 #
 # The host is Loop's workspace (LoopWorkspaceGarminTest) by default: the kit's
 # tests need LoopKit next-dev, as dabear's main does, and Trio's LoopKit isn't
-# on it yet. Choose Trio (TrioGarminTest) once it is.
+# on it yet. Choose Trio (TrioGarminTest) once it is. Loop's default branch is
+# kit-tests-loopkit-f08c462, which has the LoopKit the kit's settings views need;
+# smartwatch-manager-review-garmin-app has an older one and doesn't compile.
 #
 # Run it from the Actions tab: "Kit tests" > "Run workflow".
 
@@ -31,12 +33,12 @@ on:
           - loop
           - trio
       host_ref:
-        description: Host branch; empty for smartwatch-manager-review-garmin-app (Loop) or watch-plugins-test-trio-app (Trio)
+        description: Host branch; empty for kit-tests-loopkit-f08c462 (Loop) or watch-plugins-test-trio-app (Trio)
         type: string
         required: false
         default: ''
       runner:
-        description: macOS runner image; try another when one's queue is stuck (each needs an Xcode 26)
+        description: macOS runner image; try another when one's queue is stuck (each needs an Xcode 27)
         type: choice
         required: true
         default: xcode-27
@@ -58,7 +60,7 @@ jobs:
       KIT_REF: ${{ inputs.kit_ref }}
       KIT_REPO: ${{ github.server_url }}/${{ github.repository }}.git
       HOST_REPO: ${{ inputs.host == 'trio' && 'lac-gh-org/TrioGarminTest' || 'lac-gh-org/LoopWorkspaceGarminTest' }}
-      HOST_REF: ${{ inputs.host_ref != '' && inputs.host_ref || (inputs.host == 'trio' && 'watch-plugins-test-trio-app' || 'smartwatch-manager-review-garmin-app') }}
+      HOST_REF: ${{ inputs.host_ref != '' && inputs.host_ref || (inputs.host == 'trio' && 'watch-plugins-test-trio-app' || 'kit-tests-loopkit-f08c462') }}
       HOST_WORKSPACE: ${{ inputs.host == 'trio' && 'Trio.xcworkspace' || 'LoopWorkspace.xcworkspace' }}
     steps:
       # The newest Xcode 27 the runner has. Trio's own build pins 26.5
