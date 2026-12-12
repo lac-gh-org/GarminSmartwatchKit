@@ -17,9 +17,11 @@ This file is for the fork only: leave it out of upstream PRs.
 - **Payload per watch app**, PR #9.
 - **24 entries at most for SwissAlpine and the complication app**, PR #10
   (2026-11-26).
+- **PR #7, parts 1 to 3**: small fixes (PR #11), several datafields and LoopGraph
+  (PR #12), command protocol (PR #13), merged 2026-12-09 and 2026-12-10.
 
-trio-app merged dabear's main up to 77d57c4 (SwiftUI setup and settings) on
-2026-12-06.
+trio-app merged dabear's main up to b497440 (parts 1 to 3, and settings that close
+through the host's dismissAction) on 2026-12-12.
 
 ## Still to PR, in a sensible order
 
