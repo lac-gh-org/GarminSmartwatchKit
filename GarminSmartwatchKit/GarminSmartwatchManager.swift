@@ -51,7 +51,17 @@ public final class GarminSmartwatchManager: NSObject {
     /// Connect IQ is set up once per launch, though the plugin may be added more than once.
     private static var isConnectIQInitialized = false
 
-    public weak var smartwatchManagerDelegate: SmartwatchManagerDelegate?
+    public weak var smartwatchManagerDelegate: SmartwatchManagerDelegate? {
+        didSet {
+            guard hasUnsavedCorrection, let delegate = smartwatchManagerDelegate else { return }
+            hasUnsavedCorrection = false
+            delegate.smartwatchManagerDidUpdateState(self)
+        }
+    }
+
+    /// The restored watchface was switched to the one that fits the host before there
+    /// was a delegate to save it; saved once the host sets one.
+    private var hasUnsavedCorrection = false
 
     /// Fires on the main queue when the devices, settings or Garmin Connect's
     /// availability change, for the settings screen.
@@ -169,10 +179,21 @@ public final class GarminSmartwatchManager: NSObject {
         start(devices: [])
     }
 
-    public init?(rawState: RawStateValue) {
+    public convenience init?(rawState: RawStateValue) {
+        self.init(rawState: rawState, host: Self.host, connectIQClient: ConnectIQ.sharedInstance())
+    }
+
+    /// The host and the Connect IQ client are parameters so a test can restore on either host.
+    init?(rawState: RawStateValue, host: GarminHost, connectIQClient: GarminConnectIQClient?) {
         let decoder = JSONDecoder()
-        settings = (rawState["settings"] as? Data).flatMap { try? decoder.decode(GarminWatchSettings.self, from: $0) }
+        var restored = (rawState["settings"] as? Data).flatMap { try? decoder.decode(GarminWatchSettings.self, from: $0) }
             ?? GarminWatchSettings()
+        // Before any app is registered, so the other host's app never is.
+        let fitting = restored.watchface.fitting(host)
+        hasUnsavedCorrection = fitting != restored.watchface
+        restored.watchface = fitting
+        settings = restored
+        self.connectIQClient = connectIQClient
         let saved = (rawState["devices"] as? Data).flatMap { try? decoder.decode([GarminDevice].self, from: $0) } ?? []
         super.init()
         start(devices: saved.map(\.iqDevice))
@@ -202,6 +223,9 @@ public final class GarminSmartwatchManager: NSObject {
             ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String
         return name?.isEmpty == false ? name : nil
     }
+
+    /// Which host this is, by its name.
+    public static var host: GarminHost { GarminHost(name: hostName) }
 
     /// The host's device log.
     private func log(type: DeviceLogEntryType = .connection, _ message: String) {

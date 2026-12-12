@@ -28,9 +28,13 @@ through the host's dismissAction) on 2026-12-12.
 Wait until the first parts of dabear's PR #7 (watch commands) are in, so these
 don't add to its conflicts.
 
-1. **WatchAID entry** (6c9a494): the sideloaded watch app as a watchface choice,
-   the host's full 3 h at 5-minute spacing, and a sideload note in the settings.
-   Wants the watch app public, or at least linked, first.
+1. **Trio App and Loop App entries** (6c9a494, then split in two): the two sideloaded
+   watch apps as watchface choices, with the host's full 3 h at 5-minute spacing and
+   a sideload note in the settings. Each is only for its own host: the picker leaves
+   out the other one, and a saved choice of it is switched when the settings are
+   restored. `GarminHost` tells the host by its name; an unknown host gets both.
+   Needs `hostName` from 2, and the same question to dabear as 3. Wants the watch
+   apps public, or at least linked, first.
 2. **Host name** (4608d2a): `host` ("Trio", "Loop", from CFBundleDisplayName) in
    the first entry, for display only. Watch apps must work without it.
 3. **Glucose Colors hidden for a Loop host** (7eb8e4b): needs 2. Uses the host name
@@ -55,7 +59,8 @@ Add any host change here before committing it, so it reaches dabear's branches.
 
 ## Fork only, never upstream
 
-- The Trio App entry (ce95517, c836811), removed again in ff0a8d0: net zero.
+- The old Trio App entry (ce95517, c836811; another app than today's Trio App),
+  removed again in ff0a8d0: net zero.
 - 2c7dd81, reverted by 910df21: net zero.
 - 61ef5d2, the test helper rename after dabear's SmartwatchManager rework (his main
   made the same rename in fb83e6c; check nothing else is left in it).

@@ -214,4 +214,5 @@ The rest of #7's bolus part comes along as is:
   amount and confirm time.
 - Tai PR #50's link re-registration after repeated DeviceNotAvailable or
   MaxRetries, with backoff and foreground only, as its own kit PR.
-- Commands in WatchAID.
+- Commands in Trio App and Loop App. Commands must only be accepted from the app
+  that fits the host.

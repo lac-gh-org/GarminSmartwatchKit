@@ -114,6 +114,27 @@ public enum GarminTimeInRangeTarget: String, CaseIterable, Identifiable, Codable
     }
 }
 
+// MARK: - Host
+
+/// The app the plugin runs in, told by its name: nothing the host exposes says which
+/// one it is. Trio App and Loop App each belong to one of them.
+public enum GarminHost: Equatable, Sendable {
+    case loop
+    case trio
+    /// A name with neither or both, or none: a renamed build, so nothing is kept from it.
+    case unknown
+
+    /// - Parameter name: The host app's name (`GarminSmartwatchManager.hostName`).
+    public init(name: String?) {
+        func contains(_ word: String) -> Bool { name?.range(of: word, options: .caseInsensitive) != nil }
+        switch (contains("loop"), contains("trio")) {
+        case (true, false): self = .loop
+        case (false, true): self = .trio
+        default: self = .unknown
+        }
+    }
+}
+
 // MARK: - Watch apps
 
 /// The optional parts of the payload a watch app reads. Each app gets only those it
@@ -156,47 +177,75 @@ public enum GarminWatchface: String, CaseIterable, Identifiable, Codable, Hashab
     /// Not a watchface but a Connect IQ watch app that republishes the payload as
     /// complications, so any watchface with complication slots can show the data.
     case complication
-    /// Not a watchface but the sideloaded WatchAID watch app
-    /// (lac-gh-org/GarminSmartwatchApp, working name): one app for Trio and Loop,
-    /// with a graph and a Glance.
-    case watchAID
+    /// Not a watchface but a sideloaded watch app (lac-gh-org/GarminSmartwatchApp) with
+    /// a graph and a Glance, in Trio's look. Never for a Loop host.
+    case trioApp
+    /// The same watch app in Loop's look. Never for a Trio host.
+    case loopApp
+
+    /// The choices offered on `host`: Trio App not on Loop, Loop App not on Trio.
+    public static func selectableCases(on host: GarminHost) -> [GarminWatchface] {
+        allCases.filter { $0.fitting(host) == $0 }
+    }
+
+    /// This choice, or the host's own app when this is the other host's: Loop App for
+    /// Trio App on Loop, and the reverse on Trio. Any choice fits an unknown host.
+    public func fitting(_ host: GarminHost) -> GarminWatchface {
+        switch (self, host) {
+        case (.trioApp, .loop): return .loopApp
+        case (.loopApp, .trio): return .trioApp
+        default: return self
+        }
+    }
 
     public var displayName: String {
         switch self {
         case .trio: return LocalizedString("Trio", comment: "Garmin watchface: Trio")
         case .swissalpine: return LocalizedString("Swissalpine", comment: "Garmin watchface: SwissAlpine")
         case .complication: return LocalizedString("Complication", comment: "Garmin watch app: complications")
-        case .watchAID: return LocalizedString("WatchAID", comment: "Garmin watch app: WatchAID, for Trio and Loop")
+        case .trioApp: return LocalizedString("Trio App", comment: "Garmin watch app: Trio App, for Trio")
+        case .loopApp: return LocalizedString("Loop App", comment: "Garmin watch app: Loop App, for Loop")
         }
     }
 
-    /// The Connect IQ store apps (live builds); WatchAID is sideloaded.
+    /// Not in the Connect IQ store: the user installs it on the watch.
+    public var isSideloaded: Bool {
+        switch self {
+        case .trio, .swissalpine, .complication: return false
+        case .trioApp, .loopApp: return true
+        }
+    }
+
+    /// The Connect IQ store apps (live builds); Trio App and Loop App are sideloaded.
     public var watchfaceUUID: UUID? {
         switch self {
         case .trio: return UUID(uuidString: "7a121867-140e-41ba-9982-2e82e2aa6579")
         case .swissalpine: return UUID(uuidString: "4cea4efd-4aaf-4db4-8891-ef36dde14303")
         case .complication: return UUID(uuidString: "0986fd19-604b-4bcb-a931-6f8621738682")
-        case .watchAID: return UUID(uuidString: "fbab5ed8-4aa6-4f53-8fb5-732660aa2e34")
+        case .trioApp: return UUID(uuidString: "fbab5ed8-4aa6-4f53-8fb5-732660aa2e34")
+        case .loopApp: return UUID(uuidString: "9004da04-2458-4440-820d-cb3b073160a0")
         }
     }
 
     /// What the watch app reads beyond the values every app shows. Trio's help text
     /// has both watchfaces show the Primary and Secondary Value; the Complication
-    /// app reads both and Glucose Colors. WatchAID shows its own values, the forecast
-    /// and the time in range.
+    /// app reads both and Glucose Colors. Trio App and Loop App show their own values,
+    /// the forecast and the time in range; Loop App draws only Loop's colors, so it
+    /// doesn't read Glucose Colors.
     public var payloadContent: GarminPayloadContent {
         switch self {
         case .trio, .swissalpine, .complication: return [.attributes, .colorScheme]
-        case .watchAID: return [.colorScheme, .forecast, .timeInRange]
+        case .trioApp: return [.colorScheme, .forecast, .timeInRange]
+        case .loopApp: return [.forecast, .timeInRange]
         }
     }
 
-    /// The watchfaces keep what they were sent; the Complication app and WatchAID
-    /// start empty.
+    /// The watchfaces keep what they were sent; the Complication app, Trio App
+    /// and Loop App start empty.
     public var statusReply: GarminStatusReply {
         switch self {
         case .trio, .swissalpine: return .whenChanged
-        case .complication, .watchAID: return .always
+        case .complication, .trioApp, .loopApp: return .always
         }
     }
 
@@ -209,9 +258,9 @@ public enum GarminWatchface: String, CaseIterable, Identifiable, Codable, Hashab
         switch self {
         case .trio: return 0
         case .swissalpine, .complication: return 2 * 60 * 60
-        // Its graph shows all the host has: 4 h is more than the host's 3 h, so it
-        // gets every reading.
-        case .watchAID: return 4 * 60 * 60
+        // Their graph shows all the host has: 4 h is more than the host's 3 h, so they
+        // get every reading.
+        case .trioApp, .loopApp: return 4 * 60 * 60
         }
     }
 
@@ -220,7 +269,7 @@ public enum GarminWatchface: String, CaseIterable, Identifiable, Codable, Hashab
     public var maxEntries: Int? {
         switch self {
         case .swissalpine, .complication: return 24
-        case .trio, .watchAID: return nil
+        case .trio, .trioApp, .loopApp: return nil
         }
     }
 
@@ -229,7 +278,7 @@ public enum GarminWatchface: String, CaseIterable, Identifiable, Codable, Hashab
     /// far apart, as with a 5-minute CGM.
     public var historySpacing: TimeInterval {
         switch self {
-        case .trio, .swissalpine, .complication, .watchAID: return 5 * 60
+        case .trio, .swissalpine, .complication, .trioApp, .loopApp: return 5 * 60
         }
     }
 }

@@ -169,7 +169,7 @@ struct GarminSettingsView: View {
     private var watchAppSection: some View {
         Section {
             Picker(LocalizedString("Watchface", comment: "Garmin settings: watchface picker"), selection: $model.settings.watchface) {
-                ForEach(GarminWatchface.allCases) { Text($0.displayName).tag($0) }
+                ForEach(GarminWatchface.selectableCases(on: GarminSmartwatchManager.host)) { Text($0.displayName).tag($0) }
             }
             .onChange(of: model.settings.watchface) { oldValue, newValue in
                 guard oldValue != newValue else { return }
@@ -182,8 +182,11 @@ struct GarminSettingsView: View {
         } footer: {
             VStack(alignment: .leading, spacing: 8) {
                 Text(LocalizedString("Turn off Send to Watchface to use only datafields. Complication is a watch app that puts the values in any watchface's complications.", comment: "Garmin settings: watch apps footer"))
-                if model.settings.watchface == .watchAID {
-                    Text(LocalizedString("WatchAID isn't in the Connect IQ store: sideload it onto your watch.", comment: "Garmin settings: WatchAID sideload note"))
+                if model.settings.watchface.isSideloaded {
+                    Text(String(
+                        format: LocalizedString("%@ isn't in the Connect IQ store: sideload it onto your watch.", comment: "Garmin settings: sideload note, the watch app's name"),
+                        model.settings.watchface.displayName
+                    ))
                 }
             }
         }
@@ -193,7 +196,7 @@ struct GarminSettingsView: View {
     /// the watch draws Loop's own colours. Nothing exposes the host's look,
     /// so the name decides; unknown or renamed hosts keep the picker.
     private var isLoopHost: Bool {
-        GarminSmartwatchManager.hostName?.range(of: "loop", options: .caseInsensitive) != nil
+        GarminSmartwatchManager.host == .loop
     }
 
     /// A checkmark row per datafield: any of them, or none.
