@@ -90,8 +90,8 @@ Split in two, so main never has a switch that does nothing:
 - Bolus and meal bolus are refused, with nothing logged: "Boluses from the watch
   aren't supported. No bolus was delivered." #7's text points at a switch that
   doesn't exist yet. Nothing from #7's bolus path comes along.
-- **Request window: 30 s for every command (proposed, the user still has to
-  confirm it).** #7 and Tai use 2 minutes. Loop's Apple Watch app uses 30 s for
+- **Request window: 30 s for every command (confirmed by the user, 2026-12-12).**
+  #7 and Tai use 2 minutes. Loop's Apple Watch app uses 30 s for
   boluses and carbs (`WatchDataManager.addCarbEntryAndBolusFromWatchMessage`) and
   checks no age for presets. ps2 raised it for boluses, "not blocking". mountrcg
   measured about 1 s for delivery. The risk is a watch clock more than 30 s behind
