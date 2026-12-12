@@ -202,6 +202,14 @@ the connection are the same for every command app.
 - **Watch apps (`GarminSmartwatchApp`)**: carb, override and temp target screens with
   hold-to-confirm, in the shared code, sending the v1 message format from part 3 and
   showing the phone's answer. They only ask for status today.
+- **Opening the commands (decided 2026-12-12)**: one standard Garmin menu, not a screen
+  of its own to scroll to. START opens it on every watch.
+  - Button-first watches show a small white mark beside START on the main screen.
+  - Touch-first ones (Venu, vivoactive) show a "+" at the bottom, as Trio's Apple Watch
+    app; only the "+" reacts to a tap, and the main screen makes room for it.
+  - Neither shows until commands work, and then only while they are on, so the phone has
+    to tell the watch (see `active` and `owner` in 4b).
+  - Check on a watch that holding START to confirm doesn't set off a shortcut.
 - Bolus waits for part 5, as everywhere.
 - To dabear's main only once the two apps are there.
 
