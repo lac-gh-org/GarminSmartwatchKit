@@ -61,14 +61,14 @@ jobs:
       HOST_REF: ${{ inputs.host_ref != '' && inputs.host_ref || (inputs.host == 'trio' && 'watch-plugins-test-trio-app' || 'smartwatch-manager-review-garmin-app') }}
       HOST_WORKSPACE: ${{ inputs.host == 'trio' && 'Trio.xcworkspace' || 'LoopWorkspace.xcworkspace' }}
     steps:
-      # The newest Xcode 26 the runner has. Trio's own build pins 26.5
+      # The newest Xcode 27 the runner has. Trio's own build pins 26.5
       # (build_trio.yml); taking the newest instead keeps this running when an
-      # image has a different 26.x.
+      # image has a different 27.x.
       - name: Select Xcode
         run: |
-          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)
+          XCODE=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1)
           if [ -z "$XCODE" ]; then
-            echo "No Xcode 26 on this runner:" >&2
+            echo "No Xcode 27 on this runner:" >&2
             ls -d /Applications/Xcode*.app >&2
             exit 1
           fi
