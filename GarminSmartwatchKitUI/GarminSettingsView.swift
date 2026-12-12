@@ -85,9 +85,10 @@ struct GarminSettingsView: View {
             }
 
             devicesSection
+            watchfaceSection
             watchAppSection
             datafieldsSection
-            // Only what the chosen watchface and datafields read.
+            // Only what the chosen watchface, watch app and datafields read.
             if content.contains(.attributes) || showsGlucoseColors {
                 displaySection
             }
@@ -166,10 +167,10 @@ struct GarminSettingsView: View {
         }
     }
 
-    private var watchAppSection: some View {
+    private var watchfaceSection: some View {
         Section {
             Picker(LocalizedString("Watchface", comment: "Garmin settings: watchface picker"), selection: $model.settings.watchface) {
-                ForEach(GarminWatchface.selectableCases(on: GarminSmartwatchManager.host)) { Text($0.displayName).tag($0) }
+                ForEach(GarminWatchface.allCases) { Text($0.displayName).tag($0) }
             }
             .onChange(of: model.settings.watchface) { oldValue, newValue in
                 guard oldValue != newValue else { return }
@@ -178,15 +179,57 @@ struct GarminSettingsView: View {
             }
             Toggle(LocalizedString("Send to Watchface", comment: "Garmin settings: watchface data toggle"), isOn: $model.settings.isWatchfaceDataEnabled)
         } header: {
-            Text(LocalizedString("Watch Apps", comment: "Garmin settings: watch apps section"))
+            Text(LocalizedString("Watchface", comment: "Garmin settings: watchface section"))
+        } footer: {
+            Text(LocalizedString("Turn off Send to Watchface if you don't use one of these. Complication is a watch app that puts the values in any watchface's complications.", comment: "Garmin settings: watchface footer"))
+        }
+    }
+
+    /// The watch app that gets data, `nil` for none: the picker's choice on an unknown host.
+    private var chosenWatchApp: Binding<GarminWatchApp?> {
+        Binding(
+            get: { model.settings.isWatchAppEnabled ? model.settings.watchApp : nil },
+            set: { app in
+                // One change, so the apps are registered again only once.
+                var settings = model.settings
+                if let app { settings.watchApp = app }
+                settings.isWatchAppEnabled = app != nil
+                model.settings = settings
+            }
+        )
+    }
+
+    /// The watch app, whatever the watchface is: a switch for the host's own app, or on an
+    /// unknown host a choice of either or none.
+    private var watchAppSection: some View {
+        let apps = GarminWatchApp.selectableCases(on: GarminSmartwatchManager.host)
+        let name = model.settings.watchApp.displayName
+        return Section {
+            if apps.count > 1 {
+                Picker(LocalizedString("Watch App", comment: "Garmin settings: watch app picker"), selection: chosenWatchApp) {
+                    Text(LocalizedString("None", comment: "Garmin settings: no watch app")).tag(GarminWatchApp?.none)
+                    ForEach(apps) { Text($0.displayName).tag(GarminWatchApp?.some($0)) }
+                }
+            } else {
+                Toggle(
+                    String(format: LocalizedString("Send to %@", comment: "Garmin settings: watch app data toggle, the watch app's name"), name),
+                    isOn: $model.settings.isWatchAppEnabled
+                )
+            }
+        } header: {
+            Text(LocalizedString("Watch App", comment: "Garmin settings: watch app section"))
         } footer: {
             VStack(alignment: .leading, spacing: 8) {
-                Text(LocalizedString("Turn off Send to Watchface to use only datafields. Complication is a watch app that puts the values in any watchface's complications.", comment: "Garmin settings: watch apps footer"))
-                if model.settings.watchface.isSideloaded {
+                if apps.count > 1 {
+                    Text(LocalizedString("Trio App and Loop App have a graph and a glance, and work with any watchface. They aren't in the Connect IQ store: sideload the one you use onto your watch.", comment: "Garmin settings: watch app footer when either app can be chosen"))
+                } else {
                     Text(String(
-                        format: LocalizedString("%@ isn't in the Connect IQ store: sideload it onto your watch.", comment: "Garmin settings: sideload note, the watch app's name"),
-                        model.settings.watchface.displayName
+                        format: LocalizedString("%@ has a graph and a glance, and works with any watchface. It isn't in the Connect IQ store: sideload it onto your watch.", comment: "Garmin settings: watch app footer, the watch app's name"),
+                        name
                     ))
+                }
+                if model.settings.sendsToWatchfaceAndWatchApp {
+                    Text(LocalizedString("Sending to both a watchface and the watch app may use more battery.", comment: "Garmin settings: battery note while both get data"))
                 }
             }
         }
@@ -226,7 +269,7 @@ struct GarminSettingsView: View {
         }
     }
 
-    /// What the chosen watchface and datafields read. The watchface counts even while
+    /// What the chosen watchface, watch app and datafields read. The watchface counts even while
     /// Send to Watchface is off, so the settings don't vanish during a switch.
     private var content: GarminPayloadContent { model.settings.payloadContent }
 

@@ -28,13 +28,15 @@ through the host's dismissAction) on 2026-12-12.
 Wait until the first parts of dabear's PR #7 (watch commands) are in, so these
 don't add to its conflicts.
 
-1. **Trio App and Loop App entries** (6c9a494, then split in two): the two sideloaded
-   watch apps as watchface choices, with the host's full 3 h at 5-minute spacing and
-   a sideload note in the settings. Each is only for its own host: the picker leaves
-   out the other one, and a saved choice of it is switched when the settings are
-   restored. `GarminHost` tells the host by its name; an unknown host gets both.
-   Needs `hostName` from 2, and the same question to dabear as 3. Wants the watch
-   apps public, or at least linked, first.
+1. **Trio App and Loop App** (6c9a494, split in two in 39f1de2, then a setting of their
+   own): the two sideloaded watch apps, with the host's full 3 h at 5-minute spacing.
+   A *Watch App* switch next to the watchface and datafields sends to the host's own
+   app, so it can be used with any watchface; a note says that both may use more
+   battery. `GarminHost` tells the host by its name; an unknown host chooses the app.
+   A saved app of the other host is switched when the settings are restored, and one
+   saved in the watchface's place carries over to the switch. Needs `hostName` from 2.
+   dabear is fine with the two apps (2026-12-12). Wants the watch apps public, or at
+   least linked, first.
 2. **Host name** (4608d2a): `host` ("Trio", "Loop", from CFBundleDisplayName) in
    the first entry, for display only. Watch apps must work without it.
 3. **Glucose Colors hidden for a Loop host** (7eb8e4b): needs 2. Uses the host name
