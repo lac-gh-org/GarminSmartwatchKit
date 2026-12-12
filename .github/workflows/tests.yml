@@ -39,8 +39,9 @@ on:
         description: macOS runner image; try another when one's queue is stuck (each needs an Xcode 26)
         type: choice
         required: true
-        default: macos-15
+        default: xcode-27
         options:
+          - xcode-27
           - macos-26
           - macos-15
           - macos-15-intel
