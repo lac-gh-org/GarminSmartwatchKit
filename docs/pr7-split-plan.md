@@ -55,7 +55,9 @@ main thread, forecast format per watch app, and the SwiftUI settings (546e8fc).
 ## PRs we depend on
 
 dabear's, not ours. The plugin type isn't in LoopKit or Loop until they merge, so our
-plugin reaches users only after them. Status on 2026-12-11: all three open.
+plugin reaches users only after them. Status on 2026-12-13: all three open, and back to
+draft since 2026-12-12, because Pebble firmware 4.48 blocks dabear's Pebble plugin. They
+may still change.
 
 - [LoopKit#684](https://github.com/LoopKit/LoopKit/pull/684): the plugin type every
   call to the host goes through. ps2 requested changes on 2026-12-09 (SwiftUI); dabear
@@ -82,7 +84,9 @@ there (see Later).
 
 Split in two, so main never has a switch that does nothing:
 
-- **4a, branch `command-processor`**: the processor and its tests, not connected.
+- **4a, branch `command-processor`**: the processor and its tests, not connected. Open
+  as [#14](https://github.com/dabear/GarminSmartwatchKit/pull/14) since 2026-12-13
+  (9e036d3), Kit tests passed; waits for dabear.
 - **4b, branch `watch-commands`**: the switch, the command app, the connection.
 
 ### Rules for both
@@ -174,8 +178,14 @@ to dabear's main has dabear and ps2 as reviewers. Nothing to test on a watch.
 
 ### 4b: turning it on
 
-Starts from main once 4a is merged. Main's manager changed in part 2, so #7's manager
-code has to be fitted in by hand, not copied.
+Starts from 4a's branch, so it needn't wait for the merge (2026-12-13):
+`git switch --no-track -c watch-commands command-processor`. Open its PR only after 4a
+is merged, or it shows 4a's commits too. If 4a changes in review or is squash-merged,
+move 4b's own commits onto the new main first. Changes to 4a go on `command-processor`,
+never only here.
+
+Main's manager changed in part 2, so #7's manager code has to be fitted in by hand, not
+copied.
 
 - The *Enable Watch Commands* switch in the settings, with its footer.
 - WatchControls registered while it is the command app; messages through the router;
@@ -197,7 +207,11 @@ code has to be fitted in by hand, not copied.
   - Tests: the same command from two watches runs from one only; several watches with none
     picked; removing it; changing it while a command is pending.
   - Tell dabear and ps2 in the PR that this differs from #7, and why.
-- README, and the second suite of `GarminCommandAppTests` (207 on).
+- Check that stopping an override or temp target when none is running counts as success
+  in both Loop and Trio. The processor assumes it does.
+- README, with ps2's line on which device-select URLs `hostDidReceiveURL` accepts, and
+  the second suite of `GarminCommandAppTests` (207 on).
+- ps2 should approve this PR and part 5; 4a doesn't need a close look from ps2.
 - Likely two or three commits: host and router, then notices and stand-down, then the
   switch last.
 
@@ -312,7 +326,8 @@ one screen it was too crowded.
   a watch that Garmin delivery fits.
 - Phone boluses also start the 6-minute hold. Use the host's dose history or
   IOB, not only the watch's own boluses.
-- One README line on which device-select URLs `hostDidReceiveURL` accepts.
+- Look again at the 60 s a command may be dated ahead (#7's, kept in 4a): dabear's
+  Pebble plugin allows 5 s.
 
 The rest of #7's bolus part comes along as is:
 - *Allow Bolus Commands*;
