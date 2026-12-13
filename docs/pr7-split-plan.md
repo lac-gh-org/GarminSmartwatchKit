@@ -87,6 +87,12 @@ Split in two, so main never has a switch that does nothing:
 
 ### Rules for both
 
+- **Only ever one app may send commands (the user, 2026-12-13).** The phone decides it,
+  not the watch: `GarminCommandApp(settings)` is one value, and every command's app ID
+  must equal that app's, checked on arrival and again right before anything is done. A
+  change of command app also revokes what is still pending. Keep it one value: never a
+  list of allowed apps, never an exception for one. `appUUIDs` only says who may be told
+  to stand down; it never grants anything.
 - Bolus and meal bolus are refused, with nothing logged: "Boluses from the watch
   aren't supported. No bolus was delivered." #7's text points at a switch that
   doesn't exist yet. Nothing from #7's bolus path comes along.
@@ -145,6 +151,9 @@ Tests, `GarminCommandProcessorTests` (line numbers in #7):
   switch from 112, 148, 253 and 862.
 - Add: bolus and meal bolus are refused, the host isn't called and the store stays
   empty; `presets()` reports bolus off.
+- Add: for every combination of the settings that pick the command app, the same command
+  sent by every known app and an unknown one is accepted from exactly one app or none,
+  and from none while commands are off.
 - Leave for part 5: 129, 138 (redo with the command switch), 340 to 499, 662, 676,
   746, 768, 799, 820, 846, and `GarminBolusChecksTests`.
 - Helpers: `GarminFakeCommandHost` without its bolus members, `GarminTestGate`,
@@ -196,9 +205,15 @@ the connection are the same for every command app.
   is on. Commands are only accepted from the app that fits the host (`GarminHost`); an
   unknown host uses the app the user chose. Until then the phone refuses theirs
   ("Commands are handled by another watch app").
-- **To decide first:** the Watch App can now be on next to Complication as the
-  watchface, and only one may send commands. Suggested: the Watch App wins while it is
-  on, then Complication, then WatchControls.
+- **Which one (decided 2026-12-13):** the Watch App while it is on, then Complication as
+  the watchface, then WatchControls. Extend 4a's test over every combination to the Watch
+  App setting and the hosts: never more than one. The settings show which app it is.
+- **What one value per phone app can't cover:**
+  - Trio and Loop on the same phone each have their own command app and can't see each
+    other's. The host check keeps Trio App from Loop and Loop App from Trio, but
+    Complication and WatchControls fit either. Turn commands on in only one of them.
+  - Several watches can be chosen, and the command app is accepted from each. To decide
+    before this step: allow commands from one chosen watch only?
 - **Watch apps (`GarminSmartwatchApp`)**: carb, override and temp target screens with
   hold-to-confirm, in the shared code, sending the v1 message format from part 3 and
   showing the phone's answer. They only ask for status today.
