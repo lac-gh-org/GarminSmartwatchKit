@@ -93,6 +93,9 @@ Split in two, so main never has a switch that does nothing:
   change of command app also revokes what is still pending. Keep it one value: never a
   list of allowed apps, never an exception for one. `appUUIDs` only says who may be told
   to stand down; it never grants anything.
+- **And only from one watch (the user, 2026-12-13).** Several watches can be chosen for
+  data, but commands come from one of them. Built in 4b, where the watches are connected;
+  nothing in 4a changes for it.
 - Bolus and meal bolus are refused, with nothing logged: "Boluses from the watch
   aren't supported. No bolus was delivered." #7's text points at a switch that
   doesn't exist yet. Nothing from #7's bolus path comes along.
@@ -184,6 +187,16 @@ code has to be fitted in by hand, not copied.
 - Stand-down when the command app changes or the plugin is deleted (f26d7cf), presets
   only for the command app (8d84421), only state while commands are off (f39ac2a).
 - `settingsWillChange` before new settings are stored, `revokeAll` on delete.
+- **One command watch**, new, not in #7, which accepts the command app from every chosen
+  watch (`isOnSelectedDevice`). Store the watch's ID with the settings. With one watch
+  chosen it is that one; with several the user picks it under the switch, and until then
+  no watch may send. Adding a watch never moves it; removing the command watch clears it.
+  - Commands from any other watch are refused with a message saying so, and the command
+    app there is told to stand down. Data still goes to every watch.
+  - Changing or clearing it revokes pending commands, as changing the command app does.
+  - Tests: the same command from two watches runs from one only; several watches with none
+    picked; removing it; changing it while a command is pending.
+  - Tell dabear and ps2 in the PR that this differs from #7, and why.
 - README, and the second suite of `GarminCommandAppTests` (207 on).
 - Likely two or three commits: host and router, then notices and stand-down, then the
   switch last.
@@ -208,12 +221,10 @@ the connection are the same for every command app.
 - **Which one (decided 2026-12-13):** the Watch App while it is on, then Complication as
   the watchface, then WatchControls. Extend 4a's test over every combination to the Watch
   App setting and the hosts: never more than one. The settings show which app it is.
-- **What one value per phone app can't cover:**
-  - Trio and Loop on the same phone each have their own command app and can't see each
-    other's. The host check keeps Trio App from Loop and Loop App from Trio, but
-    Complication and WatchControls fit either. Turn commands on in only one of them.
-  - Several watches can be chosen, and the command app is accepted from each. To decide
-    before this step: allow commands from one chosen watch only?
+- **What the kit can't enforce:** Trio and Loop on the same phone each have their own
+  command app and command watch, and can't see each other's. The host check keeps Trio App
+  from Loop and Loop App from Trio, but Complication and WatchControls fit either. Turn
+  commands on in only one of them.
 - **Watch apps (`GarminSmartwatchApp`)**: carb, override and temp target screens with
   hold-to-confirm, in the shared code, sending the v1 message format from part 3 and
   showing the phone's answer. They only ask for status today.
