@@ -84,9 +84,9 @@ there (see Later).
 
 Split in two, so main never has a switch that does nothing:
 
-- **4a, branch `command-processor`**: the processor and its tests, not connected. Open
-  as [#14](https://github.com/dabear/GarminSmartwatchKit/pull/14) since 2026-12-13
-  (9e036d3), Kit tests passed; waits for dabear.
+- **4a, branch `command-processor`**: the processor and its tests, not connected.
+  Merged 2026-12-13 as [#14](https://github.com/dabear/GarminSmartwatchKit/pull/14)
+  (f19e03c).
 - **4b, branch `watch-commands`**: the switch, the command app, the connection.
 
 ### Rules for both
@@ -178,11 +178,11 @@ to dabear's main has dabear and ps2 as reviewers. Nothing to test on a watch.
 
 ### 4b: turning it on
 
-Starts from 4a's branch, so it needn't wait for the merge (2026-12-13):
-`git switch --no-track -c watch-commands command-processor`. Open its PR only after 4a
-is merged, or it shows 4a's commits too. If 4a changes in review or is squash-merged,
-move 4b's own commits onto the new main first. Changes to 4a go on `command-processor`,
-never only here.
+Started from 4a's branch (9e036d3), which is now in main unchanged, so the PR shows only
+4b's commits. Fixes to 4a's code go here too.
+
+Built for Loop and Trio alike (the user, 2026-12-13), and tested with both. The kit's own
+text never names one host while running in the other.
 
 Main's manager changed in part 2, so #7's manager code has to be fitted in by hand, not
 copied.
@@ -219,6 +219,23 @@ Test on the fenix 9 Pro with Trio: carbs, override and temp target start and sto
 same request twice, commands off, the wrong app, the 30 s window and the watch's clock.
 With Loop too, once `LoopWorkspaceGarminTest` has the newer LoopKit, Loop and
 LupedSmartwatchKit that `TrioGarminTest` got on 2026-12-12.
+
+### Neutral wording in Complication and WatchControls (decided 2026-12-13)
+
+In dabear's main these two are the only command apps, so Loop users get them too, but their
+command screens say "Trio", even in "Not confirmed - check Trio before repeating". The phone
+can't change that text.
+
+- Neutral words, not the host's name: they are right before the phone has answered, and
+  the kit sends nothing new for it (no "host" in the ownerMode notice). "Waiting for phone",
+  "Enable on phone", "check phone before repeating", "No overrides".
+- "Commands off for this watch" instead of "Commands off in Trio": also right on a second
+  watch, where commands are on but belong to the other one.
+- The app and complication names stay; renaming is up to mountrcg.
+- Both apps are mountrcg's: ask first, then a small PR to each, in a session of its own
+  once 4b's commands work on the watch. 4b doesn't wait for it, but the new wording should
+  be out before Loop users get commands. Say so in 4b's PR.
+- Until then, testing with Loop shows "Trio" on the watch.
 
 ### After 4b: commands in Trio App and Loop App (fork only)
 
