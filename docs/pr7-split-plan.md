@@ -223,21 +223,34 @@ As close to each project's Apple Watch app as a button-first watch allows. Apart
 commands menu above, none of this waits for part 4. Mockups, on the user's computer only:
 `button-first.png` and `loop-two-screens.png` in `GarminSmartwatchApp/bin/bauble-mockup`.
 
-**Trio App, first:** after its watch test and the Trio developer's answer on the mockup.
-Watch app only; the phone already sends what it needs.
+**Trio App: built** (2026-12-12, `GarminSmartwatchApp` b8259d6 to 0775ba7). Watch app only;
+the phone already sends what it needs. The mockup's details gave way to these:
 
 - **Screen 1, the bauble:** Trio's gradient ring and trend triangle, with the glucose
-  (white in range), the reading's age and the delta inside, and IOB and COB below.
-- **The loop ring around it:** green up to 5 minutes since the last loop, yellow from 6,
-  red after 10, with a glow on AMOLED only. Grey when the reading is stale or the loop
-  time unknown: the kit sends "31 minutes ago" for unknown, which must not show as red.
-  Check on the watch that it doesn't flicker yellow between updates.
-- **Screen 2, the graph:** the time in range arc and glucose row as now, over a taller
-  graph with 180 and 70 beside its lines. No IOB, COB or basal.
+  (white in range), the reading's age and the delta inside, and IOB and COB below. An
+  unknown trend points the triangle sideways, as in Trio's Apple Watch app.
+- **The loop ring around it:** green up to 5:30 since the last loop, yellow up to 10:30,
+  then red, as in Trio, with a glow on AMOLED only. Grey when the reading is stale or the
+  loop time unknown. The kit sends "31 minutes ago" for unknown, so the watch takes a loop
+  time that fits that as unknown.
+- **Screen 2, the graph:** the glucose row over a taller graph with 180 and 70 beside its
+  lines, and time in range along the bottom with its percentage above it. No IOB, COB or
+  basal.
 - No basal on either screen, as Trio's Apple Watch app; the glance keeps it.
-- Up and down, or a swipe, switch screens. A reading stays stale at 12 minutes.
+- Up and down, or a swipe, switch screens. No page indicator: Garmin's own is a bar the
+  user doesn't want. A reading stays stale at 12 minutes.
+- **Both apps and their glances:** IOB, COB, basal and the forecast go stale at each host's
+  own limit, Trio 10:30 and Loop 16:00 (it was 15:00 for both).
 
-**Loop App, after that:** once Loop on the phone has the new kit, so it can be tested.
+Still to check: on the watch, that the loop ring doesn't flicker yellow between loops; in
+the simulator, both glances with the new limits.
+
+Later, each needing a kit change: the user's own low and high limits (the watch uses 70 and
+180), and IOB with two decimals for Trio (`formattedIOB` rounds to 0.1).
+
+Each app follows its own host's timings and details, and its Apple Watch app where it can.
+
+**Loop App, next:** once Loop on the phone has the new kit, so it can be tested.
 Two screens as well, switched as in Trio App, in the shared code: with everything below on
 one screen it was too crowded.
 
@@ -251,7 +264,8 @@ one screen it was too crowded.
 - **Predicted glucose** ("→ 105"), from `eventualBG`, already sent. If the arrow reads as
   a trend on the watch: "Eventually 105".
 - **Screen 2, the graph:** as Trio App's, in Loop's look as now (dots, dashed forecast,
-  target band), with 180 and 70 beside it. No circle, IOB or COB.
+  target band), with 180 and 70 beside it. No circle, IOB or COB. Perhaps 1 h back and 1 h
+  ahead to start with, as Loop's, instead of 2 h and 1 h.
 - No basal on either screen, as Loop's Apple Watch app never shows a rate; the glance
   keeps it.
 - In the commands menu, Loop's own words: Presets, not Overrides and Temp targets.
