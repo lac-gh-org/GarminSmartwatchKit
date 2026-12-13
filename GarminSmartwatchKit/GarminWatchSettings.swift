@@ -419,8 +419,26 @@ public struct GarminWatchSettings: Codable, Hashable, Sendable {
     /// Lets the command app send carb, override and temp target commands. Off until the
     /// user turns it on.
     public var isCommandControlEnabled: Bool = false
+    /// The only watch whose commands run, always one of the chosen watches; `nil` for none.
+    public var commandWatchID: UUID?
 
     public init() {}
+
+    /// Keeps the command watch one of `watches`. One that was removed is cleared, never replaced by
+    /// another, so commands can't move to a watch the user didn't pick: not even to the only one
+    /// left, as any app can open the URL that changes the watches.
+    mutating func clearCommandWatch(unlessIn watches: [UUID]) {
+        guard let commandWatchID, !watches.contains(commandWatchID) else { return }
+        self.commandWatchID = nil
+    }
+
+    /// Settles the command watch after a change from `old`: turning commands on with a single watch
+    /// chosen picks that one. With several, the user does.
+    mutating func settleCommandWatch(after old: GarminWatchSettings, watches: [UUID]) {
+        clearCommandWatch(unlessIn: watches)
+        guard commandWatchID == nil, isCommandControlEnabled, !old.isCommandControlEnabled, watches.count == 1 else { return }
+        commandWatchID = watches.first
+    }
 
     /// Adds the datafield, or removes it when it is chosen already.
     public mutating func toggleDatafield(_ datafield: GarminDatafield) {
@@ -494,6 +512,8 @@ public struct GarminWatchSettings: Codable, Hashable, Sendable {
         timeInRangeTarget = value(.timeInRangeTarget, or: defaults.timeInRangeTarget)
         // Missing (saved by an older version) or unreadable: commands stay off.
         isCommandControlEnabled = value(.isCommandControlEnabled, or: false)
+        // Missing or unreadable: no watch may send until the user picks one.
+        commandWatchID = (try? container.decodeIfPresent(UUID.self, forKey: .commandWatchID)) ?? nil
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -512,6 +532,7 @@ public struct GarminWatchSettings: Codable, Hashable, Sendable {
         try container.encode(timeInRangePeriod, forKey: .timeInRangePeriod)
         try container.encode(timeInRangeTarget, forKey: .timeInRangeTarget)
         try container.encode(isCommandControlEnabled, forKey: .isCommandControlEnabled)
+        try container.encodeIfPresent(commandWatchID, forKey: .commandWatchID)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -528,6 +549,7 @@ public struct GarminWatchSettings: Codable, Hashable, Sendable {
         case timeInRangePeriod
         case timeInRangeTarget
         case isCommandControlEnabled
+        case commandWatchID
     }
 }
 

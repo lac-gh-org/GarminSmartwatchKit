@@ -30,6 +30,7 @@ struct GarminCommandRouter {
     func route(
         _ message: Any,
         from appUUID: UUID,
+        on watchID: UUID,
         isRegistered: Bool,
         isCommandApp: Bool = false,
         appName: String
@@ -52,7 +53,7 @@ struct GarminCommandRouter {
             return Outcome(reply: GarminCommandEnvelope.presetsResponse(presets))
 
         case let .command(requestIDString, requestID, date, command):
-            let request = GarminWatchCommandRequest(requestID: requestID, appUUID: appUUID, date: date, command: command)
+            let request = GarminWatchCommandRequest(requestID: requestID, appUUID: appUUID, watchID: watchID, date: date, command: command)
             let result = await processor.process(request)
             return Outcome(
                 reply: GarminCommandEnvelope.acknowledgment(requestID: requestIDString, result: result),

@@ -145,6 +145,7 @@ public final class GarminSmartwatchManager: NSObject {
     public var settings: GarminWatchSettings {
         didSet {
             guard settings != oldValue else { return }
+            settings.settleCommandWatch(after: oldValue, watches: devices.compactMap { $0.uuid })
             settingsDidChange(from: oldValue)
             stateDidChange.send()
             smartwatchManagerDelegate?.smartwatchManagerDidUpdateState(self)
@@ -154,6 +155,12 @@ public final class GarminSmartwatchManager: NSObject {
     /// Array of Garmin `IQDevice` objects currently tracked.
     /// Changing this property triggers re-registration and saves the devices.
     public private(set) var devices: [IQDevice] = [] {
+        willSet {
+            // First, so a watch being removed can't send commands any more.
+            var kept = settings
+            kept.clearCommandWatch(unlessIn: newValue.compactMap { $0.uuid })
+            if kept != settings { settings = kept }
+        }
         didSet {
             registerDevices(devices)
             stateDidChange.send()

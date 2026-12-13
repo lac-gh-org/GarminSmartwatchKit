@@ -1,3 +1,4 @@
+import ConnectIQ
 import Foundation
 import Testing
 
@@ -44,5 +45,94 @@ import Testing
         #expect(GarminCommandApp.none.rawValue == "none")
         #expect(GarminCommandApp.watchControls.displayName == "Trio-WatchControls")
         #expect(GarminCommandApp.complication.displayName == GarminWatchface.complication.displayName)
+    }
+}
+
+// MARK: - Command watch
+
+/// Which of the chosen watches the manager lets send commands.
+@MainActor @Suite("Garmin command watch in the manager") struct GarminCommandWatchTests {
+    private let manager = GarminSmartwatchManager()
+    private let spy = SpyConnectIQClient()
+    private let deviceA = IQDevice(id: UUID(), modelName: "fenix 9 Pro", friendlyName: "A")!
+    private let deviceB = IQDevice(id: UUID(), modelName: "Enduro 3", friendlyName: "B")!
+
+    init() {
+        manager.connectIQClient = spy
+    }
+
+    private var commandWatchID: UUID? { manager.settings.commandWatchID }
+
+    @Test("Turning commands on with one watch chosen picks it") func singleWatch() {
+        manager.updateDeviceList([deviceA])
+        #expect(commandWatchID == nil)
+
+        manager.settings.isCommandControlEnabled = true
+        #expect(commandWatchID == deviceA.uuid)
+    }
+
+    @Test("Turning commands on with several watches picks none; the user's pick stays") func severalWatches() {
+        manager.updateDeviceList([deviceA, deviceB])
+        manager.settings.isCommandControlEnabled = true
+        #expect(commandWatchID == nil)
+
+        manager.settings.commandWatchID = deviceB.uuid
+        #expect(commandWatchID == deviceB.uuid)
+        manager.settings.isCommandControlEnabled = false
+        manager.settings.isCommandControlEnabled = true
+        #expect(commandWatchID == deviceB.uuid)
+    }
+
+    @Test("Adding a watch never moves the command watch") func addingWatch() {
+        manager.updateDeviceList([deviceA])
+        manager.settings.isCommandControlEnabled = true
+
+        manager.updateDeviceList([deviceB, deviceA])
+        #expect(commandWatchID == deviceA.uuid)
+        manager.updateDeviceList([deviceA])
+        #expect(commandWatchID == deviceA.uuid, "Removing another watch leaves it")
+    }
+
+    @Test("Removing the command watch clears it, and the one left doesn't take over") func removingCommandWatch() {
+        manager.updateDeviceList([deviceA])
+        manager.settings.isCommandControlEnabled = true
+        manager.updateDeviceList([deviceA, deviceB])
+
+        manager.updateDeviceList([deviceB])
+        #expect(commandWatchID == nil)
+        #expect(manager.settings.isCommandControlEnabled)
+        manager.settings.watchface = .swissalpine
+        #expect(commandWatchID == nil, "Nor with the next settings change")
+
+        manager.updateDeviceList([deviceA, deviceB])
+        #expect(commandWatchID == nil, "Nor is it picked again when it is back")
+    }
+
+    @Test("Replacing the watches in one go, or over an empty list, never moves commands", arguments: [false, true])
+    func replacingWatch(overEmptyList: Bool) {
+        manager.updateDeviceList([deviceA])
+        manager.settings.isCommandControlEnabled = true
+
+        if overEmptyList { manager.updateDeviceList([]) }
+        manager.updateDeviceList([deviceB])
+        #expect(commandWatchID == nil)
+    }
+
+    @Test("A watch that isn't chosen can't be the command watch") func unknownWatch() {
+        manager.updateDeviceList([deviceA, deviceB])
+        manager.settings.isCommandControlEnabled = true
+        manager.settings.commandWatchID = UUID()
+        #expect(commandWatchID == nil)
+    }
+
+    @Test("The command watch survives a relaunch; commands saved as on without one leave it unpicked", arguments: [false, true])
+    func relaunch(isPicked: Bool) throws {
+        manager.updateDeviceList([deviceA])
+        manager.settings.isCommandControlEnabled = true
+        if !isPicked { manager.settings.commandWatchID = nil }
+
+        let relaunched = try #require(GarminSmartwatchManager(rawState: manager.rawState))
+        #expect(relaunched.settings.isCommandControlEnabled)
+        #expect(relaunched.settings.commandWatchID == (isPicked ? deviceA.uuid : nil))
     }
 }

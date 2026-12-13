@@ -43,12 +43,24 @@ import Testing
         #expect(settings.isCommandControlEnabled == false)
     }
 
+    @Test("Saved without a command watch, or with an unreadable one, no watch is picked", arguments: [
+        #"{"isCommandControlEnabled": true}"#,
+        #"{"isCommandControlEnabled": true, "commandWatchID": "fenix"}"#
+    ])
+    func commandWatchMissing(json: String) throws {
+        let settings = try decode(json)
+
+        #expect(settings.isCommandControlEnabled)
+        #expect(settings.commandWatchID == nil)
+    }
+
     @Test("Commands turned on survive an encode and decode round trip")
     func roundTrip() throws {
         var settings = GarminWatchSettings()
         settings.watchface = .swissalpine
         settings.datafields = [.loopgraph, .trio]
         settings.isCommandControlEnabled = true
+        settings.commandWatchID = UUID()
 
         let decoded = try JSONDecoder().decode(GarminWatchSettings.self, from: JSONEncoder().encode(settings))
 
