@@ -294,7 +294,11 @@ the phone already sends what it needs. The mockup's details gave way to these:
   bottom with its percentage above it. No IOB, COB or basal. The 180 and 70 beside the graph
   go (the user, 2026-12-13: they take too much space); its lines stay and the graph gets
   the room.
-- No basal on either screen, as Trio's Apple Watch app; the glance keeps it.
+- **Under IOB and COB, basal again** (the user, 2026-12-13): one small line, as Trio's
+  phone shows the rate and button-first watches leave that spot empty. While an override or
+  temp target runs, its name is there instead. On touch-first watches the "+" has the spot
+  while commands are on. Left out where it would crowd the smallest screens. No basal on
+  the graph screen.
 - Up and down, or a swipe, switch screens. No page indicator: Garmin's own is a bar the
   user doesn't want. A reading stays stale at 12 minutes.
 - **Both apps and their glances:** IOB, COB, basal and the forecast go stale at each host's
@@ -302,6 +306,19 @@ the phone already sends what it needs. The mockup's details gave way to these:
 
 Still to check: on the watch, that the loop ring doesn't flicker yellow between loops; in
 the simulator, both glances with the new limits.
+
+**What is running, display only** (the user, 2026-12-13; doesn't wait for 4b): the phone sends
+the running override, temp target or Loop preset in the status message, so it shows with
+commands off too, and on every watch. It gives the watch nothing to act with.
+
+- First status entry, only to Trio App and Loop App: `override` and `tempTarget` (the
+  names; left out when none runs) with `overrideEnd` and `tempTargetEnd` (milliseconds;
+  left out when open-ended). One not started from a preset is "Override" or "Temp target".
+- The watch drops a name at its end time, even away from the phone, and treats it as old
+  when IOB and COB are.
+- Kit on `trio-app`, mostly `GarminWatchState.swift`, which 4b doesn't touch. Trio and Loop
+  need no change. Loop App only reads it for now; where it shows it is decided with its
+  screens.
 
 Later, each needing a kit change: the user's own low and high limits (the watch uses 70 and
 180), and IOB with two decimals for Trio (`formattedIOB` rounds to 0.1).
