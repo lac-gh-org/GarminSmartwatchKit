@@ -15,7 +15,12 @@ final class SpyConnectIQClient: GarminConnectIQClient, @unchecked Sendable {
         let deviceUUID: UUID
     }
 
+    /// Everything but the wake-up notices.
     private(set) var sent: [Sent] = []
+    /// The wake-up notices to command apps, apart so they don't count as state; answered at once
+    /// with `noticeResult`.
+    private(set) var notices: [Sent] = []
+    var noticeResult: IQSendMessageResult = .success
     private(set) var registeredDevices: [UUID] = []
     private(set) var registeredApps: [(appUUID: UUID, deviceUUID: UUID)] = []
     /// Sends made off the main thread; delivery state lives on main, so this stays 0.
@@ -52,6 +57,11 @@ final class SpyConnectIQClient: GarminConnectIQClient, @unchecked Sendable {
         let deviceUUID: UUID = app.device.uuid
         let record = Sent(message: message, appUUID: app.uuid, deviceUUID: deviceUUID)
         if !Thread.isMainThread { offMainSends += 1 }
+        if (message as? [String: Any])?["req"] as? String == "ownerMode" {
+            notices.append(record)
+            completion(noticeResult)
+            return
+        }
         sent.append(record)
         if holdsCompletions {
             pending.append((record, completion))

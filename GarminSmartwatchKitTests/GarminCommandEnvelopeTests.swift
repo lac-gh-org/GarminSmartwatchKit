@@ -59,11 +59,12 @@ import Testing
         #expect(GarminCommandEnvelope.parse(command) == .invalid(requestID: requestID))
     }
 
-    @Test("An unknown request, or an inbound ack, is invalid")
+    @Test("An unknown request, or an inbound ack or wake-up notice, is invalid")
     func unknownRequests() {
         #expect(GarminCommandEnvelope.parse(["v": 1, "req": "reboot"]) == .invalid(requestID: nil))
         #expect(GarminCommandEnvelope.parse(["v": 1, "req": 1]) == .invalid(requestID: nil))
         #expect(GarminCommandEnvelope.parse(["v": 1, "req": "ack", "requestId": requestID]) == .invalid(requestID: requestID))
+        #expect(GarminCommandEnvelope.parse(GarminCommandEnvelope.wakeUpNotice(commandApp: .complication)) == .invalid(requestID: nil))
     }
 
     @Test("Only a command is a command")
@@ -392,6 +393,31 @@ import Testing
         let tempTargets = try #require(reply["tempTargetPresets"] as? [[String: Any]])
         #expect(tempTargets.compactMap { $0["name"] as? String } == ["Walk", "Eat"])
         #expect(tempTargets.compactMap { $0["isEnabled"] as? Bool } == [false, false])
+    }
+
+    @Test("The wake-up notice has exactly the keys the watch apps read, and is always active", arguments: [
+        (GarminCommandApp.complication, "complication"), (.watchControls, "watchControls")
+    ])
+    func wakeUpNoticeShape(commandApp: GarminCommandApp, owner: String) {
+        let notice = GarminCommandEnvelope.wakeUpNotice(commandApp: commandApp)
+        #expect(Set(notice.keys) == ["v", "req", "active", "owner"])
+        #expect(notice["v"] as? Int == 1)
+        #expect(notice["req"] as? String == "ownerMode")
+        #expect(notice["active"] as? Bool == true)
+        #expect(notice["owner"] as? String == owner)
+    }
+
+    @Test("Commands off is a whole preset list with nothing in it")
+    func commandsOffShape() throws {
+        let reply = GarminCommandEnvelope.commandsOffResponse()
+        #expect(Set(reply.keys) == [
+            "v", "req", "overridePresets", "tempTargetPresets",
+            "isCommandControlEnabled", "isBolusCommandEnabled", "maxBolus", "maxCarbs", "bolusIncrement"
+        ])
+        #expect(reply["req"] as? String == "presets")
+        #expect(reply["isCommandControlEnabled"] as? Bool == false)
+        #expect(try #require(reply["overridePresets"] as? [[String: Any]]).isEmpty)
+        #expect(try #require(reply["tempTargetPresets"] as? [[String: Any]]).isEmpty)
     }
 
     @Test("Presets without capabilities describe a phone that accepts nothing")

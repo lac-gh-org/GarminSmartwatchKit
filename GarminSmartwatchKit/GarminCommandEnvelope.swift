@@ -38,6 +38,9 @@ enum GarminMessageKey {
     static let maxBolus = "maxBolus"
     static let maxCarbs = "maxCarbs"
     static let bolusIncrement = "bolusIncrement"
+
+    static let isCommandAppActive = "active"
+    static let commandApp = "owner"
 }
 
 /// A message received from a Connect IQ app, after envelope validation.
@@ -77,6 +80,7 @@ enum GarminCommandEnvelope {
         case presets
         case command
         case ack
+        case ownerMode
     }
 
     private static let readEnvelopeKeys: Set<String> = [GarminMessageKey.protocolVersion, GarminMessageKey.request]
@@ -123,7 +127,8 @@ enum GarminCommandEnvelope {
             }
             let date = Date(timeIntervalSince1970: Double(milliseconds) / 1000)
             return .command(requestIDString: requestIDString, requestID: requestID, date: date, command: command)
-        case .ack:
+        case .ack,
+             .ownerMode:
             return .invalid(requestID: requestIDString)
         }
     }
@@ -137,6 +142,26 @@ enum GarminCommandEnvelope {
             GarminMessageKey.ackCode: result.ackCode.rawValue,
             GarminMessageKey.message: result.message
         ]
+    }
+
+    /// Wakes a command app that another phone app told to stand down: until then it doesn't update
+    /// its glucose. It grants nothing.
+    ///
+    /// There is deliberately no way to build the opposite, `active: false`: it makes the app stop
+    /// updating glucose without clearing it, so an old reading would look current.
+    /// `commandsOffResponse` turns commands off instead.
+    static func wakeUpNotice(commandApp: GarminCommandApp) -> [String: Any] {
+        [
+            GarminMessageKey.protocolVersion: protocolVersion,
+            GarminMessageKey.request: Request.ownerMode.rawValue,
+            GarminMessageKey.isCommandAppActive: true,
+            GarminMessageKey.commandApp: commandApp.rawValue
+        ]
+    }
+
+    /// The preset list for an app that may not send commands: commands off and nothing to start.
+    static func commandsOffResponse() -> [String: Any] {
+        presetsResponse(GarminWatchCommandPresets(overridePresets: [], tempTargetPresets: []))
     }
 
     /// Lists every preset; `isEnabled` reports whether it is running now, not whether the watch
