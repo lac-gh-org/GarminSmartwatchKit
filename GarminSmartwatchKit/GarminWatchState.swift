@@ -96,6 +96,20 @@ public struct GarminWatchState: Hashable, Equatable, Sendable, Encodable {
     var tirInRange: Int?
     var tirHigh: Int?
 
+    /// The name of the override (Loop: preset) running now, only in the first entry;
+    /// left out while none runs. For display only: the watch can't act on it, and gets
+    /// it whether or not commands are on.
+    var overrideName: String?
+
+    /// When it ends, in milliseconds since Unix epoch; left out when open-ended.
+    var overrideEnd: UInt64?
+
+    /// The temp target running now, as `overrideName`.
+    var tempTargetName: String?
+
+    /// When it ends, as `overrideEnd`.
+    var tempTargetEnd: UInt64?
+
     public static func == (lhs: GarminWatchState, rhs: GarminWatchState) -> Bool {
         lhs.date == rhs.date &&
             lhs.glucoseDate == rhs.glucoseDate &&
@@ -120,7 +134,11 @@ public struct GarminWatchState: Hashable, Equatable, Sendable, Encodable {
             lhs.forecastHigh == rhs.forecastHigh &&
             lhs.tirLow == rhs.tirLow &&
             lhs.tirInRange == rhs.tirInRange &&
-            lhs.tirHigh == rhs.tirHigh
+            lhs.tirHigh == rhs.tirHigh &&
+            lhs.overrideName == rhs.overrideName &&
+            lhs.overrideEnd == rhs.overrideEnd &&
+            lhs.tempTargetName == rhs.tempTargetName &&
+            lhs.tempTargetEnd == rhs.tempTargetEnd
     }
 
     public func hash(into hasher: inout Hasher) {
@@ -148,6 +166,10 @@ public struct GarminWatchState: Hashable, Equatable, Sendable, Encodable {
         hasher.combine(tirLow)
         hasher.combine(tirInRange)
         hasher.combine(tirHigh)
+        hasher.combine(overrideName)
+        hasher.combine(overrideEnd)
+        hasher.combine(tempTargetName)
+        hasher.combine(tempTargetEnd)
     }
 
     enum CodingKeys: String, CodingKey {
@@ -175,6 +197,10 @@ public struct GarminWatchState: Hashable, Equatable, Sendable, Encodable {
         case tirLow
         case tirInRange
         case tirHigh
+        case overrideName = "override"
+        case overrideEnd
+        case tempTargetName = "tempTarget"
+        case tempTargetEnd
     }
 
     /// Custom encoding that excludes nil values from the JSON output
@@ -206,6 +232,10 @@ public struct GarminWatchState: Hashable, Equatable, Sendable, Encodable {
         try container.encodeIfPresent(tirLow, forKey: .tirLow)
         try container.encodeIfPresent(tirInRange, forKey: .tirInRange)
         try container.encodeIfPresent(tirHigh, forKey: .tirHigh)
+        try container.encodeIfPresent(overrideName, forKey: .overrideName)
+        try container.encodeIfPresent(overrideEnd, forKey: .overrideEnd)
+        try container.encodeIfPresent(tempTargetName, forKey: .tempTargetName)
+        try container.encodeIfPresent(tempTargetEnd, forKey: .tempTargetEnd)
     }
 
     private static func twoPlaces(_ value: Double) -> Double {
@@ -227,6 +257,10 @@ public struct GarminHostData {
     /// The host's low and high glucose limits, for display only (never for alarms).
     /// Read but not sent to the watch yet: no Garmin watch app uses them so far.
     public var glucoseDisplayLimits: ClosedRange<LoopQuantity>?
+    /// The host's override (Loop: preset) and temp target, for display only. Whether
+    /// each is running is checked when the state is built, as it can end in between.
+    public var activeOverride: TemporaryScheduleOverride?
+    public var activeTempTarget: TemporaryScheduleOverride?
 
     public init(
         displayUnit: LoopUnit,
@@ -236,7 +270,9 @@ public struct GarminHostData {
         tempBasal: DoseEntry? = nil,
         insulinSensitivity: LoopQuantity? = nil,
         correctionRange: ClosedRange<LoopQuantity>? = nil,
-        glucoseDisplayLimits: ClosedRange<LoopQuantity>? = nil
+        glucoseDisplayLimits: ClosedRange<LoopQuantity>? = nil,
+        activeOverride: TemporaryScheduleOverride? = nil,
+        activeTempTarget: TemporaryScheduleOverride? = nil
     ) {
         self.displayUnit = displayUnit
         self.glucoseSamples = glucoseSamples
@@ -246,6 +282,8 @@ public struct GarminHostData {
         self.insulinSensitivity = insulinSensitivity
         self.correctionRange = correctionRange
         self.glucoseDisplayLimits = glucoseDisplayLimits
+        self.activeOverride = activeOverride
+        self.activeTempTarget = activeTempTarget
     }
 
     /// How far back the readings the watch shows reach.
@@ -370,12 +408,49 @@ public extension GarminWatchState {
             first.tirHigh = percentages.high
         }
 
+        if let active = running(host.activeOverride, now: now) {
+            // Loop calls its overrides presets.
+            let custom = GarminHost(name: options.hostName) == .loop
+                ? LocalizedString("Preset", comment: "Garmin watch: a running Loop preset without a name")
+                : LocalizedString("Override", comment: "Garmin watch: a running override without a name")
+            first.overrideName = name(of: active, custom: custom)
+            first.overrideEnd = end(of: active)
+        }
+        if let active = running(host.activeTempTarget, now: now) {
+            first.tempTargetName = name(of: active, custom: LocalizedString("Temp target", comment: "Garmin watch: a running temp target without a name"))
+            first.tempTargetEnd = end(of: active)
+        }
+
         return [first] + history(after: readings, options: options).map { reading in
             var state = GarminWatchState()
             state.date = milliseconds(reading.startDate)
             state.sgv = mgdL(mgdLValue(reading.quantity))
             return state
         }
+    }
+
+    /// `adjustment` while it runs; `nil` before its start and from its end on.
+    private static func running(_ adjustment: TemporaryScheduleOverride?, now: Date) -> TemporaryScheduleOverride? {
+        guard let adjustment, adjustment.startDate <= now, now < adjustment.actualEndDate else { return nil }
+        return adjustment
+    }
+
+    /// The preset's name, as the host shows it; `custom` for one not started from a
+    /// preset, or from one without a name. Pre-meal and the activities are Loop's only.
+    private static func name(of adjustment: TemporaryScheduleOverride, custom: String) -> String {
+        let name: String
+        switch adjustment.context {
+        case let .preset(preset): name = preset.name
+        case let .activity(activity): name = activity.activityType.name
+        case .preMeal: name = LocalizedString("Pre-Meal", comment: "Garmin watch: Loop's pre-meal preset is running")
+        case .custom: name = custom
+        }
+        return name.isEmpty ? custom : name
+    }
+
+    /// When `adjustment` ends; `nil` when open-ended, which LoopKit gives as `.distantFuture`.
+    private static func end(of adjustment: TemporaryScheduleOverride) -> UInt64? {
+        adjustment.actualEndDate < .distantFuture ? milliseconds(adjustment.actualEndDate) : nil
     }
 
     /// How far apart another app's copy of a reading can be from the host's own: as
@@ -563,6 +638,7 @@ extension GarminWatchState {
         if content.contains(.colorScheme) { keys.append(.glucoseColorScheme) }
         if content.contains(.forecast) { keys += [.forecastDate, .forecastLow, .forecastHigh] }
         if content.contains(.timeInRange) { keys += [.tirLow, .tirInRange, .tirHigh] }
+        if content.contains(.running) { keys += [.overrideName, .overrideEnd, .tempTargetName, .tempTargetEnd] }
         return Set(keys.map(\.rawValue))
     }
 

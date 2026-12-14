@@ -42,6 +42,10 @@ don't add to its conflicts.
 3. **Glucose Colors hidden for a Loop host** (7eb8e4b): needs 2. Uses the host name
    because nothing in the delegate exposes the host's look; raise this with dabear
    (his rule: no functionality from the host name when the delegate exposes it).
+4. **What is running**: the running override (Loop: preset) and temp target, as
+   `override`, `overrideEnd`, `tempTarget` and `tempTargetEnd` in the first entry, for
+   display only and whether or not commands are on. Only Trio App and Loop App get
+   them, so needs 1.
 
 Possible follow-up to time in range: Trio has its own Statistics Range and lower
 limit (`homeStatsPanelRange`, `timeInRangeType` 70/63) that the kit can't see, so on

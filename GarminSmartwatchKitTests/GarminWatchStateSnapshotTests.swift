@@ -284,6 +284,153 @@ import Testing
         #expect(!unnamedJSON.contains("host"), "no key when the host has no name")
     }
 
+    // MARK: - What is running
+
+    /// An override or temp target started `startedAgo` minutes ago.
+    private func adjustment(
+        _ context: TemporaryScheduleOverride.Context,
+        startedAgo: Double = 10,
+        duration: TemporaryScheduleOverride.Duration = .indefinite
+    ) -> TemporaryScheduleOverride {
+        TemporaryScheduleOverride(
+            context: context,
+            settings: TemporaryPresetSettings(targetRange: nil, insulinNeedsScaleFactor: 0.8),
+            startDate: now.addingTimeInterval(-startedAgo * 60),
+            duration: duration,
+            enactTrigger: .local,
+            syncIdentifier: UUID()
+        )
+    }
+
+    private func preset(_ name: String) -> TemporaryScheduleOverride.Context {
+        .preset(TemporaryPreset(
+            id: "1",
+            symbol: nil,
+            name: name,
+            settings: TemporaryPresetSettings(targetRange: nil, insulinNeedsScaleFactor: 0.8),
+            duration: .indefinite
+        ))
+    }
+
+    private func states(override: TemporaryScheduleOverride? = nil, tempTarget: TemporaryScheduleOverride? = nil) -> [GarminWatchState] {
+        var host = hostData(history: series(every: 5, for: 10))
+        host.activeOverride = override
+        host.activeTempTarget = tempTarget
+        return GarminWatchState.states(from: host, options: withHistory, now: now)
+    }
+
+    /// The four keys as the first entry's JSON has them; the test fails when an older entry has any.
+    private func sentKeys(_ states: [GarminWatchState]) throws -> [String: String] {
+        let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(states))
+        let json = try #require(object as? [[String: Any]])
+        let keys = GarminWatchState.keys(for: .running)
+        #expect(json.count > 1)
+        #expect(json.dropFirst().allSatisfy { keys.isDisjoint(with: $0.keys) }, "First entry only")
+        let first = try #require(json.first)
+        return first.filter { keys.contains($0.key) }.mapValues { "\($0)" }
+    }
+
+    @Test("A running override and temp target are sent by name with their end; nothing when none runs") func runningSent() throws {
+        #expect(GarminWatchState.keys(for: .running) == ["override", "overrideEnd", "tempTarget", "tempTargetEnd"])
+        #expect(try sentKeys(states()).isEmpty)
+
+        let override = adjustment(preset("Sport"), duration: .finite(60 * 60))
+        #expect(try sentKeys(states(override: override)) == ["override": "Sport", "overrideEnd": "1800003000000"])
+
+        let tempTarget = adjustment(preset("Eating soon"), duration: .finite(30 * 60))
+        #expect(try sentKeys(states(tempTarget: tempTarget)) == ["tempTarget": "Eating soon", "tempTargetEnd": "1800001200000"])
+
+        #expect(try sentKeys(states(override: override, tempTarget: tempTarget)) == [
+            "override": "Sport", "overrideEnd": "1800003000000",
+            "tempTarget": "Eating soon", "tempTargetEnd": "1800001200000",
+        ])
+    }
+
+    @Test("An open-ended one is sent without an end") func runningOpenEnded() throws {
+        let open = adjustment(preset("Sick"))
+        #expect(try sentKeys(states(override: open, tempTarget: open)) == ["override": "Sick", "tempTarget": "Sick"])
+    }
+
+    @Test("One that has ended, was stopped early or hasn't started is not sent") func notRunning() throws {
+        var stopped = adjustment(preset("Stopped"))
+        stopped.actualEnd = .early(now.addingTimeInterval(-60))
+        let others = [
+            adjustment(preset("Ended"), startedAgo: 60, duration: .finite(30 * 60)),
+            adjustment(preset("Ends now"), startedAgo: 30, duration: .finite(30 * 60)),
+            stopped,
+            adjustment(preset("Planned"), startedAgo: -5),
+        ]
+        for other in others {
+            #expect(try sentKeys(states(override: other, tempTarget: other)).isEmpty)
+        }
+    }
+
+    @Test("One not started from a preset gets a general name; Loop's pre-meal and activities get Loop's names") func runningNames() {
+        func names(_ context: TemporaryScheduleOverride.Context) -> [String] {
+            let first = states(override: adjustment(context), tempTarget: adjustment(context)).first
+            return [first?.overrideName ?? "none", first?.tempTargetName ?? "none"]
+        }
+        #expect(names(.custom) == ["Override", "Temp target"])
+        #expect(names(preset("")) == ["Override", "Temp target"], "A preset without a name")
+        #expect(names(.preMeal) == ["Pre-Meal", "Pre-Meal"])
+        let jogging = ActivityPreset(activityType: .jogging, preset: ActivityPreset.ActivityType.jogging.completeDefaultPreset)
+        #expect(names(.activity(jogging)) == ["Jogging", "Jogging"])
+    }
+
+    @Test("An override not started from a preset is a Preset in Loop, an Override in Trio and on an unknown host", arguments: [
+        ("Loop", "Preset"), ("Trio", "Override"), (nil, "Override"),
+    ] as [(String?, String)])
+    func runningNameByHost(hostName: String?, expected: String) {
+        var host = hostData(history: series(every: 5, for: 10))
+        host.activeOverride = adjustment(.custom)
+        var named = options
+        named.hostName = hostName
+        #expect(GarminWatchState.states(from: host, options: named, now: now).first?.overrideName == expected)
+        host.activeOverride = adjustment(preset("Sport"))
+        #expect(GarminWatchState.states(from: host, options: named, now: now).first?.overrideName == "Sport")
+    }
+
+    @Test("A start, a stop, another name or another end makes the state a different one") func runningChangesState() {
+        let hour = TemporaryScheduleOverride.Duration.finite(60 * 60)
+        let versions = [
+            states(),
+            states(override: adjustment(preset("Sport"))),
+            states(override: adjustment(preset("Sick"))),
+            states(override: adjustment(preset("Sport"), duration: hour)),
+            states(tempTarget: adjustment(preset("Sport"))),
+            states(tempTarget: adjustment(preset("Sick"))),
+            states(tempTarget: adjustment(preset("Sport"), duration: hour)),
+        ]
+        for (index, version) in versions.enumerated() {
+            for (otherIndex, other) in versions.enumerated() {
+                #expect((version == other) == (index == otherIndex))
+            }
+        }
+        #expect(Set(versions).count == versions.count)
+        #expect(states(override: adjustment(preset("Sport"))) == versions[1], "Reading the same one again changes nothing")
+    }
+
+    @Test("Only Trio App and Loop App get what is running") func runningOnlyToWatchApps() throws {
+        let all = GarminWatchface.allCases.map(GarminChosenApp.watchface)
+            + GarminWatchApp.allCases.map(GarminChosenApp.watchApp)
+            + GarminDatafield.allCases.map(GarminChosenApp.datafield)
+        let running = adjustment(preset("Sport"), duration: .finite(60 * 60))
+        func sent(_ states: [GarminWatchState], to app: GarminChosenApp) throws -> NSArray {
+            let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(states))
+            return try #require(GarminWatchState.payload(json, for: app) as? NSArray)
+        }
+        for app in all {
+            let with = try sent(states(override: running, tempTarget: running), to: app)
+            let without = try sent(states(), to: app)
+            if case .watchApp = app {
+                let first = try #require(with.firstObject as? [String: Any])
+                #expect(GarminWatchState.keys(for: .running).isSubset(of: first.keys))
+            } else {
+                #expect(with == without, "Exactly what it gets while none runs")
+            }
+        }
+    }
+
     @Test("Trio's watchface gets only the newest reading") func noHistory() {
         let history = (0 ..< 12).reversed().map { reading(minutesAgo: Double($0) * 5, 100 + Double($0)) }
         let states = GarminWatchState.states(from: hostData(history: history), options: options, now: now)
@@ -673,8 +820,8 @@ import Testing
         for watchface in GarminWatchface.allCases {
             #expect(watchface.payloadContent == [.attributes, .colorScheme])
         }
-        #expect(GarminWatchApp.trioApp.payloadContent == [.colorScheme, .forecast, .timeInRange])
-        #expect(GarminWatchApp.loopApp.payloadContent == [.forecast, .timeInRange], "It draws only Loop's colors")
+        #expect(GarminWatchApp.trioApp.payloadContent == [.colorScheme, .forecast, .timeInRange, .running])
+        #expect(GarminWatchApp.loopApp.payloadContent == [.forecast, .timeInRange, .running], "It draws only Loop's colors")
         #expect(GarminDatafield.trio.payloadContent == .attributes)
         #expect(GarminDatafield.swissalpine.payloadContent == .attributes)
         #expect(GarminDatafield.loopgraph.payloadContent == .forecast)
@@ -687,8 +834,8 @@ import Testing
         // Send to Watchface off only while switching: the watchface still counts.
         settings.isWatchfaceDataEnabled = false
         #expect(settings.payloadContent == [.attributes, .colorScheme])
-        // Of the watch apps, only Trio App and Loop App read the forecast and the time in range.
-        #expect(settings.payloadContent.isDisjoint(with: [.forecast, .timeInRange]))
+        // Of the watch apps, only Trio App and Loop App read the forecast, the time in range and what is running.
+        #expect(settings.payloadContent.isDisjoint(with: [.forecast, .timeInRange, .running]))
         settings.isWatchAppEnabled = true
         #expect(settings.payloadContent == .all, "The watch app counts next to the watchface")
         settings.isWatchAppEnabled = false
@@ -881,6 +1028,9 @@ import Testing
         var reads = 0
         /// How many times the plugin asked the host to save its state.
         var saves = 0
+        var samples: [StoredGlucoseSample] = []
+        var lastLoop: Date?
+        var activeOverride: TemporaryScheduleOverride?
         func smartwatchManagerDidUpdateState(_: SmartwatchManager) { saves += 1 }
         func smartwatchManagerWantsDeletion(_: SmartwatchManager) async {}
         func deviceManager(_: DeviceManager, logEventForDeviceIdentifier _: String?, type _: DeviceLogEntryType, message: String, completion _: ((Error?) -> Void)?) {
@@ -895,17 +1045,17 @@ import Testing
         func smartwatchManagerGlucoseDisplayUnit(_: SmartwatchManager) async -> LoopUnit { .milligramsPerDeciliter }
         func smartwatchManager(_: SmartwatchManager, glucoseSamplesSince _: Date) async throws -> [StoredGlucoseSample] {
             reads += 1
-            return []
+            return samples
         }
         func smartwatchManagerLoopState(_: SmartwatchManager) async -> SmartwatchLoopState {
-            SmartwatchLoopState(lastLoopCompleted: nil, isClosedLoop: false)
+            SmartwatchLoopState(lastLoopCompleted: lastLoop, isClosedLoop: false)
         }
         func smartwatchManagerScheduledBasalRate(_: SmartwatchManager) async -> LoopQuantity? { nil }
         func smartwatchManagerTempBasal(_: SmartwatchManager) async -> DoseEntry? { nil }
         func smartwatchManagerInsulinSensitivity(_: SmartwatchManager) async -> LoopQuantity? { nil }
         func smartwatchManagerCorrectionRange(_: SmartwatchManager) async -> ClosedRange<LoopQuantity>? { nil }
         func smartwatchManagerOverridePresets(_: SmartwatchManager) async -> [TemporaryPreset] { [] }
-        func smartwatchManagerActiveOverride(_: SmartwatchManager) async -> TemporaryScheduleOverride? { nil }
+        func smartwatchManagerActiveOverride(_: SmartwatchManager) async -> TemporaryScheduleOverride? { activeOverride }
         func smartwatchManagerAlertMuteEnd(_: SmartwatchManager) async -> Date? { nil }
         func smartwatchManagerMaximumBolus(_: SmartwatchManager) async -> Double? { nil }
         func smartwatchManagerMaximumCarbEntry(_: SmartwatchManager) async -> Double? { nil }
@@ -948,6 +1098,54 @@ import Testing
         manager.hostDataDidChange(.glucose)
         try? await Task.sleep(nanoseconds: 800_000_000)
         #expect(host.reads == start + 2, "No loop result: the reading is read after the wait")
+    }
+
+    @MainActor @Test("An override's start and stop are each sent to the Watch App, the same with commands on and off, and to no other app", arguments: [true, false])
+    func overrideStartAndStopSent(commandsOn: Bool) async throws {
+        let watchface = try #require(GarminWatchface.swissalpine.watchfaceUUID)
+        let watchApp = try #require(GarminWatchApp.trioApp.appUUID)
+        let host = Host()
+        host.lastLoop = Date()
+        host.samples = [StoredGlucoseSample(
+            startDate: Date(),
+            quantity: LoopQuantity(unit: .milligramsPerDeciliter, doubleValue: 120),
+            trend: .flat
+        )]
+        let rig = DeliveryRig(watchface: .swissalpine, datafields: [], devices: [0])
+        var settings = rig.manager.settings
+        settings.isWatchAppEnabled = true
+        settings.watchApp = .trioApp
+        settings.isCommandControlEnabled = commandsOn
+        // The clock could pass midnight in between.
+        settings.isTimeInRangeEnabled = false
+        rig.manager.settings = settings
+        rig.manager.smartwatchManagerDelegate = host
+
+        func sentOverride() -> String? {
+            (rig.sends(to: watchApp).last?.message as? [[String: Any]])?.first?["override"] as? String
+        }
+        rig.manager.hostDataDidChange(.loop)
+        #expect(await rig.eventually(timeout: 10) { rig.sends(to: watchApp).count == 1 })
+        #expect(sentOverride() == nil)
+
+        host.activeOverride = TemporaryScheduleOverride(
+            context: .custom,
+            settings: TemporaryPresetSettings(targetRange: nil, insulinNeedsScaleFactor: 0.8),
+            startDate: Date(),
+            duration: .indefinite,
+            enactTrigger: .local,
+            syncIdentifier: UUID()
+        )
+        rig.manager.hostDataDidChange(.presets)
+        #expect(await rig.eventually(timeout: 10) { rig.sends(to: watchApp).count == 2 })
+        #expect(sentOverride() == "Override")
+
+        host.activeOverride = nil
+        rig.manager.hostDataDidChange(.presets)
+        #expect(await rig.eventually(timeout: 10) { rig.sends(to: watchApp).count == 3 })
+        #expect(sentOverride() == nil)
+        #expect(rig.sends(to: watchface).count == 1, "Nothing changed for the watchface")
+        #expect(host.reads == 3)
     }
 
     @MainActor @Test("Garmin Connect missing raises a time-sensitive host alert; deleting the plugin retracts it") func connectMobileMissing() async {

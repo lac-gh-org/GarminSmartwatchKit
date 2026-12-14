@@ -152,8 +152,10 @@ public struct GarminPayloadContent: OptionSet, Hashable, Sendable {
     public static let forecast = GarminPayloadContent(rawValue: 1 << 2)
     /// The time in range.
     public static let timeInRange = GarminPayloadContent(rawValue: 1 << 3)
+    /// The running override (Loop: preset) and temp target, for display only.
+    public static let running = GarminPayloadContent(rawValue: 1 << 4)
 
-    public static let all: GarminPayloadContent = [.attributes, .colorScheme, .forecast, .timeInRange]
+    public static let all: GarminPayloadContent = [.attributes, .colorScheme, .forecast, .timeInRange, .running]
 }
 
 /// How a watch app's "status" request is answered.
@@ -286,8 +288,8 @@ public enum GarminWatchApp: String, CaseIterable, Identifiable, Codable, Hashabl
     /// colors, so it doesn't read Glucose Colors.
     public var payloadContent: GarminPayloadContent {
         switch self {
-        case .trioApp: return [.colorScheme, .forecast, .timeInRange]
-        case .loopApp: return [.forecast, .timeInRange]
+        case .trioApp: return [.colorScheme, .forecast, .timeInRange, .running]
+        case .loopApp: return [.forecast, .timeInRange, .running]
         }
     }
 

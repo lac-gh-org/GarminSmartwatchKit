@@ -870,7 +870,9 @@ extension GarminSmartwatchManager: SmartwatchManager {
             tempBasal: await delegate.smartwatchManagerTempBasal(self),
             insulinSensitivity: await delegate.smartwatchManagerInsulinSensitivity(self),
             correctionRange: await delegate.smartwatchManagerCorrectionRange(self),
-            glucoseDisplayLimits: await delegate.smartwatchManagerGlucoseDisplayLimits(self)
+            glucoseDisplayLimits: await delegate.smartwatchManagerGlucoseDisplayLimits(self),
+            activeOverride: await delegate.smartwatchManagerActiveOverride(self),
+            activeTempTarget: await delegate.smartwatchManagerActiveTempTarget(self)
         )
     }
 
