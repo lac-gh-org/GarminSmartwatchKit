@@ -313,7 +313,8 @@ commands off too, and on every watch. It gives the watch nothing to act with.
 
 - First status entry, only to Trio App and Loop App: `override` and `tempTarget` (the
   names; left out when none runs) with `overrideEnd` and `tempTargetEnd` (milliseconds;
-  left out when open-ended). One not started from a preset is "Override" or "Temp target".
+  left out when open-ended). One not started from a preset is "Override" (in Loop "Preset")
+  or "Temp target". In the kit since f212213.
 - The watch drops a name at its end time, even away from the phone, and treats it as old
   when IOB and COB are.
 - Kit on `trio-app`, mostly `GarminWatchState.swift`, which 4b doesn't touch. Trio and Loop
