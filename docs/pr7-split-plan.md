@@ -276,8 +276,8 @@ the connection are the same for every command app.
     to tell the watch (see `active` and `owner` in 4b).
 - **Confirming (the user, 2026-12-13):** never by holding a button, as the watch's own
   shortcuts use that and an app can't turn them off.
-  - Five-button watches: a Garmin menu with "Cancel", selected at first, and the action
-    itself ("Log 45 g", "Start Exercise"); START twice cancels. DOWN, then START opens the
+  - Five-button watches: a Garmin menu with the action itself ("Log 45 g", "Start
+    Exercise"), selected at first, and "Cancel" below it. The action opens the
     confirmation screen touch watches have, with the amount or name large and "Press START
     to log" instead of the circle. START there sends it, BACK cancels. It ignores START for
     its first half second, so a double press in the menu can't send.
