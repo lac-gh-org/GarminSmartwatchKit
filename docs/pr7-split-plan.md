@@ -196,6 +196,14 @@ copied.
   `commandAppNotice` and its three envelope tests, all left out of part 3.
 - Stand-down when the command app changes or the plugin is deleted (f26d7cf), presets
   only for the command app (8d84421), only state while commands are off (f39ac2a).
+- **Commands off must not stop glucose (the user, 2026-12-13).** In mountrcg's two apps
+  `active: false` also stops them publishing glucose without blanking it, so an old reading
+  stays looking current (from their code, not tried on a watch). So the phone never sends
+  it: an app that may not send commands gets the preset list with `isCommandControlEnabled`
+  off and empty lists. `active: true` only where an app stood down earlier has to be woken.
+  This replaces the stand-down described above and below; the phone still accepts commands
+  only from the one app on the one watch. Trio App and Loop App read whether commands are
+  on from that list.
 - `settingsWillChange` before new settings are stored, `revokeAll` on delete.
 - **One command watch**, new, not in #7, which accepts the command app from every chosen
   watch (`isOnSelectedDevice`). Store the watch's ID with the settings. With one watch
@@ -257,16 +265,23 @@ the connection are the same for every command app.
   from Loop and Loop App from Trio, but Complication and WatchControls fit either. Turn
   commands on in only one of them.
 - **Watch apps (`GarminSmartwatchApp`)**: carb, override and temp target screens with
-  hold-to-confirm, in the shared code, sending the v1 message format from part 3 and
+  a confirm step (below), in the shared code, sending the v1 message format from part 3 and
   showing the phone's answer. They only ask for status today.
 - **Opening the commands (decided 2026-12-12)**: one standard Garmin menu, not a screen
   of its own to scroll to. START opens it on every watch.
-  - Button-first watches show a small white mark beside START on the main screen.
-  - Touch-first ones (Venu, vivoactive) show a "+" at the bottom, as Trio's Apple Watch
-    app; only the "+" reacts to a tap, and the main screen makes room for it.
+  - Garmin's own marks, no "+" of ours (the user, 2026-12-13): the tab at the right edge on
+    Venu 4, Venu X1 and vivoactive 6 (`View.setActionMenuIndicator`), the mark beside START
+    on all others.
   - Neither shows until commands work, and then only while they are on, so the phone has
     to tell the watch (see `active` and `owner` in 4b).
-  - Check on a watch that holding START to confirm doesn't set off a shortcut.
+- **Confirming (the user, 2026-12-13):** never by holding a button, as the watch's own
+  shortcuts use that and an app can't turn them off.
+  - Five-button watches: a Garmin menu with "Cancel", selected at first, and the action
+    itself ("Log 45 g", "Start Exercise"). DOWN, then START sends it; START twice cancels.
+  - Touch-first watches: hold the circle for 3 s. Only a hold on the circle counts, with
+    some margin around it; a ring shows the progress, "Hold to log" shows from the start,
+    and letting go early sends nothing. Try it with a real finger before anyone relies on it.
+  - Boluses (part 5) get more than this: decide it there, with ps2 and the Trio developers.
 - Bolus waits for part 5, as everywhere.
 - To dabear's main only once the two apps are there.
 
@@ -296,9 +311,9 @@ the phone already sends what it needs. The mockup's details gave way to these:
   the room.
 - **Under IOB and COB, basal again** (the user, 2026-12-13): one small line, as Trio's
   phone shows the rate and button-first watches leave that spot empty. While an override or
-  temp target runs, its name is there instead. On touch-first watches the "+" has the spot
-  while commands are on. Left out where it would crowd the smallest screens. No basal on
-  the graph screen.
+  temp target runs, its name is there instead, purple or green as in Trio. The same on every
+  watch. Left out where it would crowd the smallest screens. No basal on the graph screen.
+  Built (`GarminSmartwatchApp` 38d19ef, 096cc63).
 - Up and down, or a swipe, switch screens. No page indicator: Garmin's own is a bar the
   user doesn't want. A reading stays stale at 12 minutes.
 - **Both apps and their glances:** IOB, COB, basal and the forecast go stale at each host's
@@ -318,8 +333,7 @@ commands off too, and on every watch. It gives the watch nothing to act with.
 - The watch drops a name at its end time, even away from the phone, and treats it as old
   when IOB and COB are.
 - Kit on `trio-app`, mostly `GarminWatchState.swift`, which 4b doesn't touch. Trio and Loop
-  need no change. Loop App only reads it for now; where it shows it is decided with its
-  screens.
+  need no change. Loop App only reads it for now and shows it with its new main screen.
 
 Later, each needing a kit change: the user's own low and high limits (the watch uses 70 and
 180), and IOB with two decimals for Trio (`formattedIOB` rounds to 0.1).
@@ -339,6 +353,8 @@ one screen it was too crowded.
   get. Loop also greys it on a device issue, which the kit isn't told.
 - **Predicted glucose** ("→ 105"), from `eventualBG`, already sent. If the arrow reads as
   a trend on the watch: "Eventually 105".
+- **The running preset** under IOB and COB (the user, 2026-12-13), display only, as the
+  names in Trio App.
 - **Screen 2, the graph:** as Trio App's, in Loop's look as now (dots, dashed forecast,
   target band), without 180 and 70 beside it. No circle, IOB or COB. Perhaps 1 h back and 1 h
   ahead to start with, as Loop's, instead of 2 h and 1 h.
