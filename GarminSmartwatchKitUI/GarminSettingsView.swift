@@ -70,7 +70,7 @@ private struct GarminCommandsHelpView: View {
                 Text(LocalizedString("Complication sends the commands while it is the watchface and Send to Watchface is on. Otherwise Trio-WatchControls does.", comment: "Garmin commands help: the command app"))
             }
             Section(LocalizedString("One watch", comment: "Garmin commands help: heading")) {
-                Text(LocalizedString("Only the Command Watch can send commands. Your other watches still get glucose. If you remove the Command Watch, commands stop until you pick another.", comment: "Garmin commands help: the command watch"))
+                Text(LocalizedString("Only the Command Watch can send commands. Your other watches still get glucose. Anyone using the Command Watch can send commands. If you remove the Command Watch, commands stop until you pick another.", comment: "Garmin commands help: the command watch"))
             }
             Section(LocalizedString("Limits", comment: "Garmin commands help: heading")) {
                 Text(String(format: LocalizedString("A command must reach the phone within %1$d seconds of being confirmed on the watch. %2$@'s own limits still apply, such as the maximum carb entry.", comment: "Garmin commands help: limits (1: seconds, 2: app name)"), Int(GarminSmartwatchManager.maximumCommandAge), GarminSmartwatchManager.hostName))
@@ -271,7 +271,7 @@ struct GarminSettingsView: View {
         } header: {
             Text(LocalizedString("Commands", comment: "Garmin settings: commands section"))
         } footer: {
-            Text(LocalizedString("Only turn this on if you keep your watch locked and with you.", comment: "Garmin settings: commands warning")).bold()
+            Text(LocalizedString("Only turn this on in the app that runs your pump.", comment: "Garmin settings: commands warning")).bold()
         }
     }
 

@@ -1,6 +1,6 @@
 # GarminSmartwatchKit — experimental
 
-> **Experimental.** Not tested on a Garmin yet. Don't rely on it for treatment decisions.
+> **Experimental.** In use on a Garmin fenix 9 Pro; watch commands haven't been tested on a watch yet. Don't rely on it for treatment decisions.
 
 Garmin (Connect IQ) as a LoopKit `SmartwatchManager` plugin, for hosts such as [Trio](https://github.com/nightscout/Trio) and Loop.
 
@@ -15,7 +15,8 @@ It is derived from Trio's `GarminManager`, `GarminWatchState` and `GarminWatchSe
 - **Watch commands, off by default** (*Enable Watch Commands*), from [Tai](https://github.com/mountrcg/Tai) and its Garmin v1 message format: log carbs, start and stop overrides and temp targets (in hosts that have them). Boluses and meal boluses are always refused.
   - **One app:** only the command app's commands run. That is Complication while it is the watchface and Send to Watchface is on, otherwise Trio-WatchControls.
   - **One watch:** commands run only from the command watch. With one watch chosen, turning commands on picks it; with several, the user does, and until then none can send. Removing or replacing the command watch leaves none picked; no other takes over. Glucose still goes to every watch.
-  - Both are checked when a command arrives and again right before it runs. Turning commands off, changing the app or the watch, or deleting the plugin cancels commands that are still waiting.
+  - Each host applies these rules only for itself. Only one app can run the pump, so with a second one on the phone (for testing, say), turn commands on only in the app that runs it.
+  - The app and the watch are checked when a command arrives and again right before it runs. Turning commands off, changing the app or the watch, or deleting the plugin cancels commands that are still waiting.
   - A command older than 30 s, or more than 5 s ahead of the phone's clock, is refused. A repeated request gets the first answer again and doesn't run twice.
   - The answer goes only to the app that asked. Only the command app on the command watch gets the preset list; an app that may no longer send commands is told they are off, and keeps getting glucose.
   - The host applies its own limits, such as the maximum carb entry.
