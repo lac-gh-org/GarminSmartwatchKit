@@ -290,9 +290,10 @@ the phone already sends what it needs. The mockup's details gave way to these:
   then red, as in Trio, with a glow on AMOLED only. Grey when the reading is stale or the
   loop time unknown. The kit sends "31 minutes ago" for unknown, so the watch takes a loop
   time that fits that as unknown.
-- **Screen 2, the graph:** the glucose row over a taller graph with 180 and 70 beside its
-  lines, and time in range along the bottom with its percentage above it. No IOB, COB or
-  basal.
+- **Screen 2, the graph:** the glucose row over a taller graph, and time in range along the
+  bottom with its percentage above it. No IOB, COB or basal. The 180 and 70 beside the graph
+  go (the user, 2026-12-13: they take too much space); its lines stay and the graph gets
+  the room.
 - No basal on either screen, as Trio's Apple Watch app; the glance keeps it.
 - Up and down, or a swipe, switch screens. No page indicator: Garmin's own is a bar the
   user doesn't want. A reading stays stale at 12 minutes.
@@ -321,7 +322,7 @@ one screen it was too crowded.
 - **Predicted glucose** ("→ 105"), from `eventualBG`, already sent. If the arrow reads as
   a trend on the watch: "Eventually 105".
 - **Screen 2, the graph:** as Trio App's, in Loop's look as now (dots, dashed forecast,
-  target band), with 180 and 70 beside it. No circle, IOB or COB. Perhaps 1 h back and 1 h
+  target band), without 180 and 70 beside it. No circle, IOB or COB. Perhaps 1 h back and 1 h
   ahead to start with, as Loop's, instead of 2 h and 1 h.
 - No basal on either screen, as Loop's Apple Watch app never shows a rate; the glance
   keeps it.
