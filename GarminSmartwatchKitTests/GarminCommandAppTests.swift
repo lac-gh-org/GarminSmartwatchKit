@@ -1,4 +1,6 @@
+import ConnectIQ
 import Foundation
+import LoopKit
 import Testing
 
 @testable import GarminSmartwatchKit
@@ -45,4 +47,750 @@ import Testing
         #expect(GarminCommandApp.watchControls.displayName == "Trio-WatchControls")
         #expect(GarminCommandApp.complication.displayName == GarminWatchface.complication.displayName)
     }
+}
+
+// MARK: - Command watch
+
+/// Which of the chosen watches the manager lets send commands.
+@MainActor @Suite("Garmin command watch in the manager") struct GarminCommandWatchTests {
+    private let manager = GarminSmartwatchManager()
+    private let spy = SpyConnectIQClient()
+    private let deviceA = IQDevice(id: UUID(), modelName: "fenix 9 Pro", friendlyName: "A")!
+    private let deviceB = IQDevice(id: UUID(), modelName: "Enduro 3", friendlyName: "B")!
+
+    init() {
+        manager.connectIQClient = spy
+    }
+
+    private var commandWatchID: UUID? { manager.settings.commandWatchID }
+
+    @Test("Turning commands on with one watch chosen picks it") func singleWatch() {
+        manager.updateDeviceList([deviceA])
+        #expect(commandWatchID == nil)
+
+        manager.settings.isCommandControlEnabled = true
+        #expect(commandWatchID == deviceA.uuid)
+    }
+
+    @Test("Turning commands on with several watches picks none; the user's pick stays") func severalWatches() {
+        manager.updateDeviceList([deviceA, deviceB])
+        manager.settings.isCommandControlEnabled = true
+        #expect(commandWatchID == nil)
+
+        manager.settings.commandWatchID = deviceB.uuid
+        #expect(commandWatchID == deviceB.uuid)
+        manager.settings.isCommandControlEnabled = false
+        manager.settings.isCommandControlEnabled = true
+        #expect(commandWatchID == deviceB.uuid)
+    }
+
+    @Test("Adding a watch never moves the command watch") func addingWatch() {
+        manager.updateDeviceList([deviceA])
+        manager.settings.isCommandControlEnabled = true
+
+        manager.updateDeviceList([deviceB, deviceA])
+        #expect(commandWatchID == deviceA.uuid)
+        manager.updateDeviceList([deviceA])
+        #expect(commandWatchID == deviceA.uuid, "Removing another watch leaves it")
+    }
+
+    @Test("Removing the command watch clears it, and the one left doesn't take over") func removingCommandWatch() {
+        manager.updateDeviceList([deviceA])
+        manager.settings.isCommandControlEnabled = true
+        manager.updateDeviceList([deviceA, deviceB])
+
+        manager.updateDeviceList([deviceB])
+        #expect(commandWatchID == nil)
+        #expect(manager.settings.isCommandControlEnabled)
+        manager.settings.watchface = .swissalpine
+        #expect(commandWatchID == nil, "Nor with the next settings change")
+
+        manager.updateDeviceList([deviceA, deviceB])
+        #expect(commandWatchID == nil, "Nor is it picked again when it is back")
+    }
+
+    @Test("Replacing the watches in one go, or over an empty list, never moves commands", arguments: [false, true])
+    func replacingWatch(overEmptyList: Bool) {
+        manager.updateDeviceList([deviceA])
+        manager.settings.isCommandControlEnabled = true
+
+        if overEmptyList { manager.updateDeviceList([]) }
+        manager.updateDeviceList([deviceB])
+        #expect(commandWatchID == nil)
+    }
+
+    @Test("A watch that isn't chosen can't be the command watch") func unknownWatch() {
+        manager.updateDeviceList([deviceA, deviceB])
+        manager.settings.isCommandControlEnabled = true
+        manager.settings.commandWatchID = UUID()
+        #expect(commandWatchID == nil)
+    }
+
+    @Test("The command watch survives a relaunch; commands saved as on without one leave it unpicked", arguments: [false, true])
+    func relaunch(isPicked: Bool) throws {
+        manager.updateDeviceList([deviceA])
+        manager.settings.isCommandControlEnabled = true
+        if !isPicked { manager.settings.commandWatchID = nil }
+
+        let relaunched = try #require(GarminSmartwatchManager(rawState: manager.rawState))
+        #expect(relaunched.settings.isCommandControlEnabled)
+        #expect(relaunched.settings.commandWatchID == (isPicked ? deviceA.uuid : nil))
+    }
+}
+
+// MARK: - The phone side of commands
+
+/// The manager as the processor's host, and what the command app is sent.
+@MainActor @Suite("Garmin commands in the manager", .serialized) struct GarminCommandManagerTests {
+    private let manager = GarminSmartwatchManager()
+    private let spy = SpyConnectIQClient()
+    /// The manager holds its delegate weakly.
+    private let host = RecordingHost()
+    private let deviceA = IQDevice(id: UUID(), modelName: "fenix 9 Pro", friendlyName: "A")!
+    private let deviceB = IQDevice(id: UUID(), modelName: "Enduro 3", friendlyName: "B")!
+    private let watchControlsUUID = GarminWatchControls.appUUID!
+    private let complicationUUID = GarminWatchface.complication.watchfaceUUID!
+
+    init() {
+        manager.connectIQClient = spy
+        manager.sendRetryDelay = 0.05
+        manager.smartwatchManagerDelegate = host
+    }
+
+    /// Both watches chosen, A the command watch, and no datafields.
+    private func start(_ watchface: GarminWatchface = .trio, commands: Bool = true) async {
+        change {
+            $0.watchface = watchface
+            $0.datafields = []
+        }
+        manager.updateDeviceList([deviceA, deviceB])
+        change {
+            $0.isCommandControlEnabled = commands
+            $0.commandWatchID = deviceA.uuid
+        }
+        await settle()
+    }
+
+    private func change(_ change: (inout GarminWatchSettings) -> Void) {
+        var settings = manager.settings
+        change(&settings)
+        manager.settings = settings
+    }
+
+    private func settle(_ seconds: Double = 0.15) async {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    /// The watches whose `appUUID` was sent a preset list with commands on, oldest first.
+    private func presetSends(to appUUID: UUID) -> [UUID] { presetLists(to: appUUID, commandsOn: true) }
+
+    /// The watches whose `appUUID` was told that commands are off, oldest first.
+    private func offSends(to appUUID: UUID) -> [UUID] { presetLists(to: appUUID, commandsOn: false) }
+
+    private func presetLists(to appUUID: UUID, commandsOn: Bool) -> [UUID] {
+        spy.sent.filter {
+            guard $0.appUUID == appUUID, let message = $0.message as? [String: Any] else { return false }
+            return message["req"] as? String == "presets" && message["isCommandControlEnabled"] as? Bool == commandsOn
+        }
+        .map(\.deviceUUID)
+    }
+
+    private var allOffSends: Int {
+        offSends(to: watchControlsUUID).count + offSends(to: complicationUUID).count
+    }
+
+    private var allPresetSends: Int {
+        presetSends(to: watchControlsUUID).count + presetSends(to: complicationUUID).count
+    }
+
+    private func registrations(of appUUID: UUID) -> [UUID] {
+        spy.registeredApps.filter { $0.appUUID == appUUID }.map(\.deviceUUID)
+    }
+
+    private func request(_ command: GarminWatchCommand, from watchID: UUID, app: UUID? = nil) -> GarminWatchCommandRequest {
+        GarminWatchCommandRequest(requestID: UUID(), appUUID: app ?? watchControlsUUID, watchID: watchID, date: Date(), command: command)
+    }
+
+    // MARK: - Registration
+
+    @Test("WatchControls is registered on every watch only while it is the command app")
+    func watchControlsRegistered() async {
+        await start(commands: false)
+        #expect(registrations(of: watchControlsUUID).isEmpty)
+        #expect(manager.chosenApp(for: watchControlsUUID) == nil)
+
+        change { $0.isCommandControlEnabled = true }
+        #expect(registrations(of: watchControlsUUID) == [deviceA.uuid, deviceB.uuid])
+        #expect(manager.chosenApp(for: watchControlsUUID) == .watchControls)
+
+        change { $0.watchface = .complication }
+        #expect(registrations(of: watchControlsUUID).count == 2, "Not registered again")
+        #expect(manager.chosenApp(for: watchControlsUUID) == nil)
+    }
+
+    @Test("WatchControls gets the newest reading with the values its glance shows, and nothing else")
+    func watchControlsPayload() async throws {
+        await start()
+        let state = try JSONSerialization.data(withJSONObject: [
+            [
+                "sgv": 120, "displayPrimaryAttributeChoice": "cob", "displaySecondaryAttributeChoice": "tbr",
+                "glucoseColorScheme": "dynamic", "forecastLow": [100], "forecastHigh": [140], "tirInRange": 80
+            ],
+            ["sgv": 125, "date": 1_799_999_700_000]
+        ])
+        manager.broadcastWatchStateData(state)
+
+        let payload = try #require(spy.sent.last { $0.appUUID == watchControlsUUID }?.message as? [[String: Any]])
+        #expect(payload.count == 1)
+        #expect(Set(payload[0].keys) == ["sgv", "displayPrimaryAttributeChoice", "displaySecondaryAttributeChoice", "glucoseColorScheme"])
+    }
+
+    // MARK: - The host
+
+    @Test("Carbs reach the host with the watch's request ID and time, and the host's own absorption time")
+    func carbs() async throws {
+        let request = request(.carbs(20), from: deviceA.uuid)
+        let added = try await manager.addCarbEntry(20, date: request.date, request: request)
+
+        #expect(added == 20)
+        #expect(host.calls == [.carbs(20, absorptionTime: nil, date: request.date)])
+        let remote = try #require(host.remoteRequests.first)
+        #expect(remote.serviceIdentifier == GarminSmartwatchManager.pluginIdentifier)
+        #expect(remote.requestId == request.requestID.uuidString)
+        #expect(remote.requester == GarminSmartwatchManager.localizedTitle)
+        #expect(remote.requestedAt == request.date)
+    }
+
+    @Test("Overrides and temp targets are started and stopped in the host")
+    func adjustments() async throws {
+        try await manager.enactOverride("a")
+        try await manager.enactOverride(nil)
+        try await manager.enactTempTarget("b")
+        try await manager.enactTempTarget(nil)
+        #expect(host.calls == [.override("a"), .override(nil), .tempTarget("b"), .tempTarget(nil)])
+    }
+
+    @Test("Without a host every action is refused and every read is empty")
+    func noHost() async {
+        manager.smartwatchManagerDelegate = nil
+        let request = request(.carbs(20), from: deviceA.uuid)
+
+        await #expect(throws: SmartwatchActionError.self) {
+            _ = try await manager.addCarbEntry(20, date: request.date, request: request)
+        }
+        await #expect(throws: SmartwatchActionError.self) { try await manager.enactOverride(nil) }
+        await #expect(throws: SmartwatchActionError.self) { try await manager.enactTempTarget(nil) }
+        #expect(await manager.overridePresets().isEmpty)
+        #expect(await manager.tempTargetPresets() == nil)
+        #expect(await manager.maximumCarbEntry() == nil)
+        #expect(host.calls.isEmpty)
+    }
+
+    @Test("Through the manager's own settings, the same command runs from the command app on the command watch only")
+    func onlyCommandAppOnCommandWatch() async {
+        await start()
+        let processor = GarminCommandProcessor(
+            host: manager,
+            authorization: manager.commandAuthorization,
+            store: GarminCommandMemoryStore()
+        )
+
+        #expect(await !processor.process(request(.carbs(10), from: deviceB.uuid)).acknowledged)
+        #expect(await !processor.process(request(.carbs(10), from: deviceA.uuid, app: complicationUUID)).acknowledged)
+        #expect(host.calls.isEmpty)
+
+        #expect(await processor.process(request(.carbs(10), from: deviceA.uuid)).acknowledged)
+        #expect(host.calls.count == 1)
+
+        manager.updateDeviceList([deviceB])
+        #expect(await !processor.process(request(.carbs(10), from: deviceA.uuid)).acknowledged)
+        #expect(await !processor.process(request(.carbs(10), from: deviceB.uuid)).acknowledged)
+        #expect(host.calls.count == 1)
+    }
+
+    // MARK: - Messages from the watch
+
+    private func command(_ name: String = "carbs", _ payload: [String: Any] = ["carbs": 10], age: TimeInterval = 0) -> [String: Any] {
+        [
+            "v": 1, "req": "command", "requestId": UUID().uuidString.lowercased(),
+            "date": NSNumber(value: UInt64((Date().timeIntervalSince1970 - age) * 1000)),
+            "command": name, "payload": payload
+        ]
+    }
+
+    private func receive(_ message: Any, from appUUID: UUID, on device: IQDevice) async {
+        manager.receivedMessage(message, from: IQApp(uuid: appUUID, store: UUID(), device: device)!)
+        await settle(0.3)
+    }
+
+    private struct Ack: Equatable {
+        let appUUID: UUID
+        let deviceUUID: UUID
+        let requestID: String?
+        let isAcknowledged: Bool?
+    }
+
+    private var acks: [Ack] {
+        spy.sent.compactMap {
+            guard let message = $0.message as? [String: Any], message["req"] as? String == "ack" else { return nil }
+            return Ack(
+                appUUID: $0.appUUID,
+                deviceUUID: $0.deviceUUID,
+                requestID: message["requestId"] as? String,
+                isAcknowledged: message["acknowledged"] as? Bool
+            )
+        }
+    }
+
+    @Test("A command from the command app on the command watch runs once and is answered there, also when it is sent again")
+    func commandRuns() async {
+        await start()
+        let message = command()
+        let ack = Ack(
+            appUUID: watchControlsUUID, deviceUUID: deviceA.uuid, requestID: message["requestId"] as? String, isAcknowledged: true
+        )
+
+        await receive(message, from: watchControlsUUID, on: deviceA)
+        #expect(host.calls.count == 1)
+        #expect(acks == [ack])
+
+        await receive(message, from: watchControlsUUID, on: deviceA)
+        #expect(host.calls.count == 1)
+        #expect(acks == [ack, ack])
+    }
+
+    @Test("A command from another watch, another app, or one that is too old is refused and answered")
+    func commandRefused() async {
+        await start()
+        await receive(command(), from: watchControlsUUID, on: deviceB)
+        await receive(command(), from: complicationUUID, on: deviceA)
+        await receive(command(age: GarminCommandProcessor.maximumCommandAge + 5), from: watchControlsUUID, on: deviceA)
+        await receive(command("bolus", ["bolus": 1]), from: watchControlsUUID, on: deviceA)
+
+        #expect(host.calls.isEmpty)
+        #expect(acks.map(\.isAcknowledged) == [false, false, false, false])
+        #expect(acks.map(\.deviceUUID) == [deviceB.uuid, deviceA.uuid, deviceA.uuid, deviceA.uuid])
+    }
+
+    @Test("No command runs while commands are off or no command watch is picked", arguments: [GarminWatchface.trio, .complication])
+    func commandWhileOff(watchface: GarminWatchface) async {
+        await start(watchface, commands: false)
+        for appUUID in [watchControlsUUID, complicationUUID] {
+            await receive(command(), from: appUUID, on: deviceA)
+        }
+        change { $0.commandWatchID = nil }
+        change { $0.isCommandControlEnabled = true }
+        for appUUID in [watchControlsUUID, complicationUUID] {
+            await receive(command(), from: appUUID, on: deviceA)
+        }
+        #expect(host.calls.isEmpty)
+        #expect(acks.map(\.isAcknowledged) == [false, false, false, false])
+    }
+
+    @Test("A watch that isn't chosen gets no answer, nor does anything after the plugin is deleted")
+    func commandIgnored() async {
+        await start()
+        let stranger = IQDevice(id: UUID(), modelName: "fenix 8", friendlyName: "Stranger")!
+        await receive(command(), from: watchControlsUUID, on: stranger)
+        await manager.delete()
+        await receive(command(), from: watchControlsUUID, on: deviceA)
+        #expect(host.calls.isEmpty)
+        #expect(acks.isEmpty)
+    }
+
+    @Test("Stopping an override from the watch reaches the host, and the command app gets the new preset list")
+    func presetCommand() async {
+        await start()
+        let before = allPresetSends
+        await receive(command("cancelOverride", [:]), from: watchControlsUUID, on: deviceA)
+        #expect(host.calls == [.override(nil)])
+        #expect(acks.map(\.isAcknowledged) == [true])
+        #expect(allPresetSends == before + 1)
+        #expect(presetSends(to: watchControlsUUID).last == deviceA.uuid)
+    }
+
+    @Test("A preset request is answered with the list only to the command app on the command watch; on another watch commands are off")
+    func presetRequest() async {
+        await start()
+        let before = allPresetSends
+        let request: [String: Any] = ["v": 1, "req": "presets"]
+
+        await receive(request, from: watchControlsUUID, on: deviceA)
+        #expect(allPresetSends == before + 1)
+        #expect(allOffSends == 0)
+
+        await receive(request, from: watchControlsUUID, on: deviceB)
+        #expect(allPresetSends == before + 1)
+        #expect(offSends(to: watchControlsUUID) == [deviceB.uuid])
+        #expect(manager.toldCommandsOn.count == 1)
+
+        let sent = spy.sent.count
+        await receive(request, from: GarminWatchface.trio.watchfaceUUID!, on: deviceA)
+        #expect(spy.sent.count == sent, "Not a command app")
+    }
+
+    @Test("With commands off, a command app that asks for presets is told so")
+    func presetRequestWhileOff() async {
+        await start(.complication, commands: false)
+        await receive(["v": 1, "req": "presets"] as [String: Any], from: complicationUUID, on: deviceA)
+        #expect(offSends(to: complicationUUID) == [deviceA.uuid])
+        #expect(allPresetSends == 0)
+        #expect(manager.toldCommandsOn.isEmpty)
+    }
+
+    // MARK: - Revoking
+
+    @Test("Turning commands off, changing the command app or watch, or removing the watch revokes pending commands")
+    func revokes() async {
+        await start()
+        let authorization = manager.commandAuthorization
+        var epoch = authorization.current
+        func revoked() -> Bool {
+            defer { epoch = authorization.current }
+            return authorization.current != epoch
+        }
+
+        change { $0.primaryAttributeChoice = .isf }
+        #expect(!revoked(), "A display choice revokes nothing")
+        change { $0.watchface = .complication }
+        #expect(revoked())
+        change { $0.commandWatchID = deviceB.uuid }
+        #expect(revoked())
+        manager.updateDeviceList([deviceB])
+        #expect(!revoked(), "Another watch was removed")
+        change { $0.isCommandControlEnabled = false }
+        #expect(revoked())
+        change { $0.isCommandControlEnabled = true }
+        #expect(!revoked())
+        manager.updateDeviceList([deviceA])
+        #expect(revoked())
+    }
+
+    @Test("Deleting the plugin revokes pending commands and sends no more presets")
+    func deletion() async {
+        await start()
+        let epoch = manager.commandAuthorization.current
+        let before = allPresetSends
+
+        await manager.delete()
+        #expect(manager.commandAuthorization.current != epoch)
+        manager.hostDataDidChange(.presets)
+        manager.pushPresets(triggeredBy: "Test")
+        await settle()
+        #expect(allPresetSends == before)
+    }
+
+    // MARK: - Presets
+
+    @Test("Presets go only to the command app on the command watch", arguments: [GarminWatchface.trio, .complication])
+    func presetsTarget(watchface: GarminWatchface) async {
+        await start(watchface)
+        let commandApp = watchface == .complication ? complicationUUID : watchControlsUUID
+        #expect(Set(presetSends(to: commandApp)) == [deviceA.uuid])
+        #expect(allPresetSends == presetSends(to: commandApp).count)
+
+        let before = allPresetSends
+        manager.hostDataDidChange(.presets)
+        await settle()
+        #expect(allPresetSends == before + 1)
+        #expect(presetSends(to: commandApp).last == deviceA.uuid)
+
+        change { $0.commandWatchID = deviceB.uuid }
+        await settle()
+        #expect(presetSends(to: commandApp).last == deviceB.uuid, "The new command watch gets them")
+    }
+
+    @Test("No presets while commands are off or no command watch is picked", arguments: [GarminWatchface.trio, .complication])
+    func noPresets(watchface: GarminWatchface) async {
+        await start(watchface, commands: false)
+        manager.hostDataDidChange(.presets)
+        await settle()
+        #expect(allPresetSends == 0)
+
+        change { $0.commandWatchID = nil }
+        change { $0.isCommandControlEnabled = true }
+        manager.hostDataDidChange(.presets)
+        await settle()
+        #expect(allPresetSends == 0)
+    }
+
+    @Test("Presets read while commands are turned off aren't sent")
+    func turnedOffWhileReading() async {
+        await start()
+        let before = allPresetSends
+        let gate = GarminTestGate()
+        host.presetsGate = gate
+
+        manager.pushPresets(triggeredBy: "Test")
+        await gate.waitForArrivals()
+        change { $0.isCommandControlEnabled = false }
+        gate.open()
+        await settle()
+        #expect(allPresetSends == before)
+    }
+
+    @Test("Presets for a disconnected watch stay owed and go out once when it is back")
+    func owedPresets() async throws {
+        await start()
+        let app = IQApp(uuid: watchControlsUUID, store: UUID(), device: deviceA)!
+        let key = try #require(manager.deliveryKey(for: app))
+        let before = allPresetSends
+        manager.deviceStatusChanged(deviceA, status: .notConnected)
+        manager.hostDataDidChange(.presets)
+        await settle()
+        #expect(allPresetSends == before)
+        #expect(manager.owedDeliveries[key]?.presets == true)
+
+        manager.deviceCharacteristicsDiscovered(deviceA)
+        await settle()
+        #expect(allPresetSends == before + 1)
+        #expect(manager.owedDeliveries[key] == nil)
+        manager.deviceCharacteristicsDiscovered(deviceA)
+        await settle()
+        #expect(allPresetSends == before + 1)
+    }
+
+    @Test("A failed preset list isn't sent again once commands were turned off")
+    func noResendAfterTurningOff() async {
+        await start(.complication)
+        manager.sendRetryDelay = 0.6
+        spy.setResult(.failure_Timeout, for: complicationUUID, on: deviceA.uuid)
+        let before = allPresetSends
+
+        manager.pushPresets(triggeredBy: "Test")
+        await settle()
+        #expect(allPresetSends == before + 1)
+        change { $0.isCommandControlEnabled = false }
+        await settle(0.9)
+        #expect(allPresetSends == before + 1)
+    }
+
+    // MARK: - Commands off
+
+    @Test("Turning commands off tells the app that had them, once", arguments: [GarminWatchface.trio, .complication])
+    func offWhenTurnedOff(watchface: GarminWatchface) async {
+        await start(watchface)
+        #expect(allOffSends == 0)
+
+        change { $0.isCommandControlEnabled = false }
+        #expect(offSends(to: watchface == .complication ? complicationUUID : watchControlsUUID) == [deviceA.uuid])
+        #expect(allOffSends == 1)
+        #expect(manager.toldCommandsOn.isEmpty)
+
+        manager.deviceCharacteristicsDiscovered(deviceA)
+        manager.broadcastWatchStateData(state)
+        #expect(allOffSends == 1)
+    }
+
+    @Test("An app that was never told commands are on isn't told they are off")
+    func noOffWithoutOn() async {
+        await start(.complication, commands: false)
+        manager.broadcastWatchStateData(state)
+        manager.deviceCharacteristicsDiscovered(deviceA)
+        change { $0.watchface = .trio }
+        await manager.delete()
+        #expect(allOffSends == 0)
+        #expect(allPresetSends == 0)
+    }
+
+    @Test("The app or watch that commands moved away from is told they are off; the new one gets the list")
+    func offWhenMoved() async {
+        await start()
+        change { $0.watchface = .complication }
+        await settle()
+        #expect(offSends(to: watchControlsUUID) == [deviceA.uuid])
+        #expect(presetSends(to: complicationUUID) == [deviceA.uuid])
+
+        change { $0.commandWatchID = deviceB.uuid }
+        await settle()
+        #expect(offSends(to: complicationUUID) == [deviceA.uuid])
+        #expect(presetSends(to: complicationUUID).last == deviceB.uuid)
+        #expect(allOffSends == 2)
+        #expect(manager.toldCommandsOn.count == 1)
+    }
+
+    @Test("Removing the command watch tells it that commands are off; removing another doesn't")
+    func offWhenRemoved() async {
+        await start()
+        manager.updateDeviceList([deviceA])
+        #expect(allOffSends == 0)
+        manager.updateDeviceList([deviceB])
+        #expect(offSends(to: watchControlsUUID) == [deviceA.uuid])
+    }
+
+    @Test("A command watch out of range is told once when it is back, even after a relaunch", arguments: [false, true])
+    func offStaysOwed(isRelaunched: Bool) async throws {
+        await start()
+        manager.deviceStatusChanged(deviceA, status: .notConnected)
+        change { $0.isCommandControlEnabled = false }
+        #expect(allOffSends == 0)
+        #expect(manager.toldCommandsOn.count == 1)
+
+        var current = manager
+        if isRelaunched {
+            current = try #require(GarminSmartwatchManager(rawState: manager.rawState))
+            current.connectIQClient = spy
+        }
+        current.deviceCharacteristicsDiscovered(deviceA)
+        #expect(offSends(to: watchControlsUUID) == [deviceA.uuid])
+        current.deviceCharacteristicsDiscovered(deviceA)
+        #expect(allOffSends == 1)
+        #expect(current.toldCommandsOn.isEmpty)
+    }
+
+    @Test("A watch that missed it and was removed is told when it is chosen again")
+    func offAfterChosenAgain() async {
+        await start()
+        manager.deviceStatusChanged(deviceA, status: .notConnected)
+        manager.updateDeviceList([deviceB])
+        manager.deviceCharacteristicsDiscovered(deviceB)
+        #expect(allOffSends == 0)
+
+        manager.updateDeviceList([deviceA, deviceB])
+        manager.deviceCharacteristicsDiscovered(deviceA)
+        #expect(offSends(to: watchControlsUUID) == [deviceA.uuid])
+    }
+
+    @Test("Commands off that fails is sent again with the next state, or after a reconnect if the app wasn't found")
+    func offFails() async {
+        await start()
+        spy.script([.failure_Timeout, .failure_AppNotFound], for: watchControlsUUID, on: deviceA.uuid)
+        change { $0.isCommandControlEnabled = false }
+        #expect(allOffSends == 1)
+        manager.broadcastWatchStateData(state)
+        #expect(allOffSends == 2)
+        manager.broadcastWatchStateData(state)
+        #expect(allOffSends == 2, "Not installed: skipped")
+
+        manager.deviceCharacteristicsDiscovered(deviceA)
+        #expect(allOffSends == 3)
+        #expect(manager.toldCommandsOn.isEmpty)
+    }
+
+    @Test("An off confirmed only after commands were turned on again doesn't hide that the app was told they are on")
+    func offConfirmedLate() async {
+        await start()
+        spy.holdsCompletions = true
+        change { $0.isCommandControlEnabled = false }
+        manager.broadcastWatchStateData(state)
+        #expect(allOffSends == 1, "Not twice while it is on its way")
+
+        change { $0.isCommandControlEnabled = true }
+        await settle()
+        spy.holdsCompletions = false
+        spy.completePending()
+        #expect(manager.toldCommandsOn.count == 1)
+
+        change { $0.isCommandControlEnabled = false }
+        #expect(allOffSends == 2)
+        #expect(manager.toldCommandsOn.isEmpty)
+    }
+
+    @Test("Deleting the plugin tells the command app that commands are off")
+    func offWhenDeleted() async {
+        await start()
+        await manager.delete()
+        #expect(offSends(to: watchControlsUUID) == [deviceA.uuid])
+        #expect(allOffSends == 1)
+    }
+
+    // MARK: - Waking
+
+    @Test("The command app is woken once on every watch, before it gets state, with commands on or off", arguments: [false, true])
+    func wakesCommandApp(commands: Bool) async {
+        await start(.complication, commands: commands)
+        manager.broadcastWatchStateData(state)
+        manager.broadcastWatchStateData(state)
+        #expect(spy.notices.count == 2)
+        #expect(Set(spy.notices.map(\.deviceUUID)) == [deviceA.uuid, deviceB.uuid])
+        #expect(spy.notices.allSatisfy { $0.appUUID == complicationUUID })
+    }
+
+    @Test("No other app is woken") func wakesNoOtherApp() async {
+        await start(.swissalpine, commands: false)
+        manager.broadcastWatchStateData(state)
+        #expect(spy.notices.isEmpty)
+    }
+
+    @Test("A wake-up that fails, or for a watch out of range, goes out with a later state")
+    func wakesLater() async {
+        await start(.complication, commands: false)
+        manager.deviceStatusChanged(deviceB, status: .notConnected)
+        spy.noticeResult = .failure_Timeout
+        manager.broadcastWatchStateData(state)
+        #expect(spy.notices.map(\.deviceUUID) == [deviceA.uuid])
+
+        spy.noticeResult = .success
+        manager.deviceStatusChanged(deviceB, status: .connected)
+        manager.broadcastWatchStateData(state)
+        #expect(spy.notices.map(\.deviceUUID) == [deviceA.uuid, deviceA.uuid, deviceB.uuid])
+    }
+
+    @Test("No app is ever told to stand down, as that would freeze its glucose")
+    func neverStandsDown() async {
+        await start()
+        manager.broadcastWatchStateData(state)
+        change { $0.watchface = .complication }
+        manager.broadcastWatchStateData(state)
+        change { $0.commandWatchID = deviceB.uuid }
+        await settle()
+        change { $0.isCommandControlEnabled = false }
+        manager.broadcastWatchStateData(state)
+        await manager.delete()
+
+        #expect(!spy.notices.isEmpty)
+        #expect(spy.notices.allSatisfy { ($0.message as? [String: Any])?["active"] as? Bool == true })
+    }
+
+    private var state: Data { Data(#"[{"sgv":120,"direction":"Flat"}]"#.utf8) }
+}
+
+/// A host that records the actions it is asked for and answers its reads with nothing.
+private final class RecordingHost: SmartwatchManagerDelegate {
+    enum Call: Equatable {
+        case carbs(Double, absorptionTime: TimeInterval?, date: Date)
+        case override(String?)
+        case tempTarget(String?)
+    }
+
+    private(set) var calls: [Call] = []
+    private(set) var remoteRequests: [RemoteRequest] = []
+    /// Parks the read of the override presets.
+    var presetsGate: GarminTestGate?
+
+    func smartwatchManager(_: SmartwatchManager, addCarbEntry grams: Double, absorptionTime: TimeInterval?, date: Date, request: RemoteRequest?) async throws -> Double {
+        calls.append(.carbs(grams, absorptionTime: absorptionTime, date: date))
+        if let request { remoteRequests.append(request) }
+        return grams
+    }
+    func smartwatchManager(_: SmartwatchManager, enactOverride presetID: String?) async throws { calls.append(.override(presetID)) }
+    func smartwatchManager(_: SmartwatchManager, enactTempTarget presetID: String?) async throws { calls.append(.tempTarget(presetID)) }
+    func smartwatchManagerOverridePresets(_: SmartwatchManager) async -> [TemporaryPreset] {
+        await presetsGate?.pass()
+        return []
+    }
+
+    func smartwatchManagerDidUpdateState(_: SmartwatchManager) {}
+    func smartwatchManagerWantsDeletion(_: SmartwatchManager) async {}
+    func deviceManager(_: DeviceManager, logEventForDeviceIdentifier _: String?, type _: DeviceLogEntryType, message _: String, completion _: ((Error?) -> Void)?) {}
+    func issueAlert(_: Alert) async {}
+    func retractAlert(identifier _: Alert.Identifier) async {}
+    func doesIssuedAlertExist(identifier _: Alert.Identifier) async throws -> Bool { false }
+    func lookupAllUnretracted(managerIdentifier _: String) async throws -> [PersistedAlert] { [] }
+    func lookupAllUnacknowledgedUnretracted(managerIdentifier _: String) async throws -> [PersistedAlert] { [] }
+    func recordRetractedAlert(_: Alert, at _: Date) async throws {}
+    func smartwatchManagerGlucoseDisplayUnit(_: SmartwatchManager) async -> LoopUnit { .milligramsPerDeciliter }
+    func smartwatchManager(_: SmartwatchManager, glucoseSamplesSince _: Date) async throws -> [StoredGlucoseSample] { [] }
+    func smartwatchManagerLoopState(_: SmartwatchManager) async -> SmartwatchLoopState {
+        SmartwatchLoopState(lastLoopCompleted: nil, isClosedLoop: false)
+    }
+    func smartwatchManagerScheduledBasalRate(_: SmartwatchManager) async -> LoopQuantity? { nil }
+    func smartwatchManagerTempBasal(_: SmartwatchManager) async -> DoseEntry? { nil }
+    func smartwatchManagerInsulinSensitivity(_: SmartwatchManager) async -> LoopQuantity? { nil }
+    func smartwatchManagerCorrectionRange(_: SmartwatchManager) async -> ClosedRange<LoopQuantity>? { nil }
+    func smartwatchManagerActiveOverride(_: SmartwatchManager) async -> TemporaryScheduleOverride? { nil }
+    func smartwatchManagerAlertMuteEnd(_: SmartwatchManager) async -> Date? { nil }
+    func smartwatchManagerMaximumBolus(_: SmartwatchManager) async -> Double? { nil }
+    func smartwatchManagerMaximumCarbEntry(_: SmartwatchManager) async -> Double? { nil }
+    func smartwatchManagerSupportedBolusVolumes(_: SmartwatchManager) async -> [Double] { [] }
 }

@@ -72,6 +72,8 @@ struct GarminWatchCommandRequest: Equatable, Sendable {
     let requestID: UUID
     /// Watch app that sent the command; request IDs are only unique per app.
     let appUUID: UUID
+    /// The watch the command came from.
+    let watchID: UUID
     /// When the watch issued the command.
     let date: Date
     let command: GarminWatchCommand

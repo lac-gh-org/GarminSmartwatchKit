@@ -30,6 +30,7 @@ private final class LogCapture {
     let requestID = "3f2b8c1e-4a5d-4e6f-9a7b-1c2d3e4f5a6b"
     // no digits that an amount below could be confused with
     let appUUID = UUID(uuidString: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")!
+    let watchID = UUID(uuidString: "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff")!
     let milliseconds: UInt64 = 1_800_000_000_123
 
     private func envelope(command: String, payload: [String: Any]) -> [String: Any] {
@@ -51,7 +52,7 @@ private final class LogCapture {
         logs: LogCapture = LogCapture()
     ) async -> GarminCommandRouter.Outcome {
         let router = GarminCommandRouter(processor: processor, log: logs.record)
-        return await router.route(message, from: appUUID, isRegistered: registered, isCommandApp: isCommandApp, appName: "test")
+        return await router.route(message, from: appUUID, on: watchID, isRegistered: registered, isCommandApp: isCommandApp, appName: "test")
     }
 
     @Test("Status requests refresh the watch state and send no reply")
@@ -103,6 +104,7 @@ private final class LogCapture {
         #expect(outcome.refreshesState == false)
         #expect(processor.processed.count == 1)
         #expect(processor.processed.first?.appUUID == appUUID)
+        #expect(processor.processed.first?.watchID == watchID)
         #expect(processor.processed.first?.command == .carbs(10))
     }
 

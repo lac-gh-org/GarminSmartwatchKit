@@ -17,6 +17,8 @@ import Testing
     /// The command app of the host's settings below: a Trio watchface with commands on.
     private let appUUID = GarminWatchControls.appUUID!
     private let complicationUUID = GarminWatchface.complication.watchfaceUUID!
+    /// The command watch of the host's settings below.
+    private let watchID = UUID()
 
     init() {
         clock = GarminTestClock(start)
@@ -27,6 +29,7 @@ import Testing
         var settings = GarminWatchSettings()
         settings.watchface = .trio
         settings.isCommandControlEnabled = true
+        settings.commandWatchID = watchID
         host.commandSettings = settings
         processor = GarminCommandProcessor(
             host: host,
@@ -41,9 +44,16 @@ import Testing
         _ command: GarminWatchCommand,
         id: UUID = UUID(),
         app: UUID? = nil,
+        watch: UUID? = nil,
         age: TimeInterval = 5
     ) -> GarminWatchCommandRequest {
-        GarminWatchCommandRequest(requestID: id, appUUID: app ?? appUUID, date: clock.now.addingTimeInterval(-age), command: command)
+        GarminWatchCommandRequest(
+            requestID: id,
+            appUUID: app ?? appUUID,
+            watchID: watch ?? watchID,
+            date: clock.now.addingTimeInterval(-age),
+            command: command
+        )
     }
 
     /// The way the manager stores settings: the epoch first, then the new value.
@@ -112,14 +122,16 @@ import Testing
 
     @Test(
         "Only commands within the freshness window run",
-        arguments: [(-61.0, false), (-60.0, true), (0.0, true), (30.0, true), (31.0, false)]
+        arguments: [(-6.0, false), (-5.0, true), (0.0, true), (30.0, true), (31.0, false)]
     ) func freshnessWindow(age: TimeInterval, accepted: Bool) async {
         let result = await processor.process(request(.carbs(10), age: age))
 
         #expect(result.acknowledged == accepted)
         #expect(host.calls.count == (accepted ? 1 : 0))
         if !accepted {
-            #expect(result.message == "Command expired. Nothing was done. Try again.")
+            #expect(result.message == (
+                age < 0 ? "The watch's clock is ahead of the phone's. Nothing was done." : "Command expired. Nothing was done. Try again."
+            ))
         }
     }
 
@@ -327,6 +339,95 @@ import Testing
         }
     }
 
+    // MARK: - Command watch
+
+    @Test("The same command from two watches runs from the command watch only, whichever asks first", arguments: [false, true])
+    func onlyCommandWatch(otherFirst: Bool) async {
+        let id = UUID()
+        let own = request(.carbs(10), id: id)
+        let other = request(.carbs(10), id: id, watch: UUID())
+
+        for request in otherFirst ? [other, own] : [own, other] {
+            let result = await processor.process(request)
+            #expect(result == (request == own ? .success(.carbsLogged, "Carbs logged.") : .failure("Commands are handled by another watch.")))
+        }
+        #expect(host.requests == [own])
+    }
+
+    @Test("With no watch picked, no watch may send") func noCommandWatch() async {
+        changeSettings { $0.commandWatchID = nil }
+
+        for watch in [watchID, UUID()] {
+            let result = await processor.process(request(.carbs(10), watch: watch))
+            #expect(result == .failure("No watch is picked for commands. Pick one in the Garmin settings on the phone."))
+        }
+        #expect(host.calls.isEmpty)
+    }
+
+    @Test("The command watch needs the command app, and the command app the command watch") func appAndWatch() async {
+        let other = UUID()
+        #expect(await processor.process(request(.carbs(10), app: complicationUUID)).acknowledged == false)
+        #expect(await processor.process(request(.carbs(10), watch: other)).acknowledged == false)
+        #expect(await processor.process(request(.carbs(10), app: complicationUUID, watch: other)).acknowledged == false)
+        #expect(host.calls.isEmpty)
+        #expect(await processor.process(request(.carbs(10))).acknowledged)
+    }
+
+    @Test("With commands off every watch is told so") func commandWatchCommandsOff() async {
+        changeSettings { $0.isCommandControlEnabled = false }
+        for watch in [watchID, UUID()] {
+            #expect(await processor.process(request(.carbs(10), watch: watch)) == .failure("Watch commands are off. Turn them on in the Garmin settings on the phone."))
+        }
+    }
+
+    @Test("Changing the command watch while carbs wait adds nothing, even when it is changed back", arguments: [false, true])
+    func commandWatchChangedWhileWaiting(changedBack: Bool) async {
+        let other = UUID()
+        host.maxCarbsGate = GarminTestGate()
+        let pending = Task { await processor.process(request(.carbs(40))) }
+        await host.maxCarbsGate?.waitForArrivals()
+
+        changeSettings { $0.commandWatchID = other }
+        if changedBack { changeSettings { $0.commandWatchID = watchID } }
+        host.maxCarbsGate?.open()
+
+        #expect(await pending.value == .failure("Command settings changed on the phone. Nothing was done."))
+        #expect(host.calls.isEmpty)
+        #expect(await processor.process(request(.carbs(40), watch: changedBack ? watchID : other)).acknowledged)
+    }
+
+    @Test("The command watch is read fresh right before acting, even without an epoch change") func commandWatchReadFresh() async {
+        host.maxCarbsGate = GarminTestGate()
+        let pending = Task { await processor.process(request(.carbs(40))) }
+        await host.maxCarbsGate?.waitForArrivals()
+
+        // no settingsWillChange
+        host.commandSettings.commandWatchID = UUID()
+        host.maxCarbsGate?.open()
+
+        #expect(await pending.value == .failure("Commands are handled by another watch."))
+        #expect(host.calls.isEmpty)
+    }
+
+    @Test("Changing or clearing the command watch advances the epoch; picking the first one does not") func commandWatchEpoch() {
+        func settings(_ watch: UUID?) -> GarminWatchSettings {
+            var settings = GarminWatchSettings()
+            settings.isCommandControlEnabled = true
+            settings.commandWatchID = watch
+            return settings
+        }
+        let first = settings(UUID())
+        let epoch = authorization.current
+        authorization.settingsWillChange(from: settings(nil), to: first)
+        authorization.settingsWillChange(from: first, to: first)
+        #expect(authorization.current == epoch)
+
+        authorization.settingsWillChange(from: first, to: settings(UUID()))
+        #expect(authorization.current == epoch + 1)
+        authorization.settingsWillChange(from: first, to: settings(nil))
+        #expect(authorization.current == epoch + 2)
+    }
+
     // MARK: - Carbs
 
     @Test("Carbs are added with the command date") func carbs() async {
@@ -465,8 +566,8 @@ import Testing
     @Test("Temp target commands fail when the host has no temp targets") func noTempTargets() async {
         host.tempTargets = nil
 
-        #expect(await processor.process(request(.activateTempTarget(name: "Walk"))) == .failure("This app has no temp targets."))
-        #expect(await processor.process(request(.cancelTempTarget)) == .failure("This app has no temp targets."))
+        #expect(await processor.process(request(.activateTempTarget(name: "Walk"))) == .failure("\(GarminSmartwatchManager.hostName) has no temp targets."))
+        #expect(await processor.process(request(.cancelTempTarget)) == .failure("\(GarminSmartwatchManager.hostName) has no temp targets."))
         #expect(host.calls.isEmpty)
     }
 

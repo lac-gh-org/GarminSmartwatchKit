@@ -124,7 +124,7 @@ public enum GarminHost: Equatable, Sendable {
     /// A name with neither or both, or none: a renamed build, so nothing is kept from it.
     case unknown
 
-    /// - Parameter name: The host app's name (`GarminSmartwatchManager.hostName`).
+    /// - Parameter name: The host app's name (`GarminSmartwatchManager.declaredHostName`).
     public init(name: String?) {
         func contains(_ word: String) -> Bool { name?.range(of: word, options: .caseInsensitive) != nil }
         switch (contains("loop"), contains("trio")) {
@@ -382,13 +382,14 @@ public enum GarminDatafield: String, CaseIterable, Identifiable, Codable, Hashab
     public var historySpacing: TimeInterval { 5 * 60 }
 }
 
-/// One of the chosen watch apps, as the plugin sends to it: the watchface, the watch app
-/// or a datafield. What the plugin needs to know about an app it sends to is asked here,
-/// and each answer comes from that app's own property.
+/// One of the watch apps the plugin sends to: the watchface, the watch app, a datafield or
+/// Trio-WatchControls. Each answer comes from the app's own property.
 public enum GarminChosenApp: Equatable, Sendable {
     case watchface(GarminWatchface)
     case watchApp(GarminWatchApp)
     case datafield(GarminDatafield)
+    /// Only while it is the command app.
+    case watchControls
 
     /// What the app reads beyond the values every app shows.
     public var payloadContent: GarminPayloadContent {
@@ -396,6 +397,7 @@ public enum GarminChosenApp: Equatable, Sendable {
         case let .watchface(watchface): return watchface.payloadContent
         case let .watchApp(watchApp): return watchApp.payloadContent
         case let .datafield(datafield): return datafield.payloadContent
+        case .watchControls: return GarminWatchControls.payloadContent
         }
     }
 
@@ -405,6 +407,7 @@ public enum GarminChosenApp: Equatable, Sendable {
         case let .watchface(watchface): return watchface.statusReply
         case let .watchApp(watchApp): return watchApp.statusReply
         case let .datafield(datafield): return datafield.statusReply
+        case .watchControls: return GarminWatchControls.statusReply
         }
     }
 
@@ -414,6 +417,7 @@ public enum GarminChosenApp: Equatable, Sendable {
         case let .watchface(watchface): return watchface.historySpan
         case let .watchApp(watchApp): return watchApp.historySpan
         case let .datafield(datafield): return datafield.historySpan
+        case .watchControls: return GarminWatchControls.historySpan
         }
     }
 
@@ -423,6 +427,7 @@ public enum GarminChosenApp: Equatable, Sendable {
         case let .watchface(watchface): return watchface.historySpacing
         case let .watchApp(watchApp): return watchApp.historySpacing
         case let .datafield(datafield): return datafield.historySpacing
+        case .watchControls: return 5 * 60
         }
     }
 
@@ -432,15 +437,17 @@ public enum GarminChosenApp: Equatable, Sendable {
         case let .watchface(watchface): return watchface.maxEntries
         case let .watchApp(watchApp): return watchApp.maxEntries
         case let .datafield(datafield): return datafield.maxEntries
+        case .watchControls: return nil
         }
     }
 
-    /// "watchface:Trio", as the device log names it.
+    /// "watchface:Trio" or "watch app:Trio-WatchControls", as the device log names it.
     var logName: String {
         switch self {
         case let .watchface(watchface): return "watchface:\(watchface.displayName)"
         case let .watchApp(watchApp): return "watch app:\(watchApp.displayName)"
         case let .datafield(datafield): return "datafield:\(datafield.displayName)"
+        case .watchControls: return "watch app:\(GarminWatchControls.displayName)"
         }
     }
 }
@@ -451,6 +458,13 @@ public enum GarminChosenApp: Equatable, Sendable {
 public enum GarminWatchControls {
     public static let displayName = "Trio-WatchControls"
     public static let appUUID = UUID(uuidString: "d504737e-8315-48d4-b07e-4c421ffb6f54")
+
+    /// Its glance shows the Primary and Secondary Value and reads Glucose Colors.
+    public static let payloadContent: GarminPayloadContent = [.attributes, .colorScheme]
+    /// Just opened, it starts empty.
+    public static let statusReply: GarminStatusReply = .always
+    /// It shows the newest reading only.
+    public static let historySpan: TimeInterval = 0
 }
 
 /// The one watch app allowed to send commands; with both command apps installed, both
@@ -516,8 +530,24 @@ public struct GarminWatchSettings: Codable, Hashable, Sendable {
     /// Lets the command app send carb, override and temp target commands. Off until the
     /// user turns it on.
     public var isCommandControlEnabled: Bool = false
+    /// The only watch whose commands run, always one of the chosen watches; `nil` for none.
+    public var commandWatchID: UUID?
 
     public init() {}
+
+    /// Clears a command watch that was removed. No other takes over, not even the only one left:
+    /// any app can open the URL that changes the watches.
+    mutating func clearCommandWatch(unlessIn watches: [UUID]) {
+        guard let commandWatchID, !watches.contains(commandWatchID) else { return }
+        self.commandWatchID = nil
+    }
+
+    /// Turning commands on with a single watch chosen picks it; with several, the user does.
+    mutating func settleCommandWatch(after old: GarminWatchSettings, watches: [UUID]) {
+        clearCommandWatch(unlessIn: watches)
+        guard commandWatchID == nil, isCommandControlEnabled, !old.isCommandControlEnabled, watches.count == 1 else { return }
+        commandWatchID = watches.first
+    }
 
     /// Adds the datafield, or removes it when it is chosen already.
     public mutating func toggleDatafield(_ datafield: GarminDatafield) {
@@ -607,6 +637,8 @@ public struct GarminWatchSettings: Codable, Hashable, Sendable {
         timeInRangeTarget = value(.timeInRangeTarget, or: defaults.timeInRangeTarget)
         // Missing (saved by an older version) or unreadable: commands stay off.
         isCommandControlEnabled = value(.isCommandControlEnabled, or: false)
+        // Missing or unreadable: no watch may send until the user picks one.
+        commandWatchID = (try? container.decodeIfPresent(UUID.self, forKey: .commandWatchID)) ?? nil
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -627,6 +659,7 @@ public struct GarminWatchSettings: Codable, Hashable, Sendable {
         try container.encode(timeInRangePeriod, forKey: .timeInRangePeriod)
         try container.encode(timeInRangeTarget, forKey: .timeInRangeTarget)
         try container.encode(isCommandControlEnabled, forKey: .isCommandControlEnabled)
+        try container.encodeIfPresent(commandWatchID, forKey: .commandWatchID)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -645,6 +678,7 @@ public struct GarminWatchSettings: Codable, Hashable, Sendable {
         case timeInRangePeriod
         case timeInRangeTarget
         case isCommandControlEnabled
+        case commandWatchID
     }
 }
 

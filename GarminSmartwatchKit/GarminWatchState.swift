@@ -315,7 +315,7 @@ public extension GarminWatchState {
         public var historySpacing: TimeInterval
         /// The most entries to send, the newest included (`GarminWatchface.maxEntries`).
         public var maxEntries: Int?
-        /// The host app's name for the watch to show (`GarminSmartwatchManager.hostName`).
+        /// The host app's name for the watch to show (`GarminSmartwatchManager.declaredHostName`).
         public var hostName: String?
         /// Which readings the time in range counts; `nil` (off) sends none.
         public var timeInRangePeriod: GarminTimeInRangePeriod?

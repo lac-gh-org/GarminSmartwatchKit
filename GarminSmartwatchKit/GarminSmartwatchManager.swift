@@ -40,13 +40,23 @@ extension ConnectIQ: GarminConnectIQClient {
 
 /// Garmin (Connect IQ) as a watch plugin. **Experimental.**
 ///
-/// It only shows data: it asks the host for no actions, so nothing goes from the
-/// watch to the host. It sends the host's glucose, loop status and therapy values
-/// to the chosen Connect IQ watchface or watch app and datafields, built only from
-/// what it reads from the host. Devices and settings are saved in its `rawState`.
+/// It sends the host's glucose, loop status and therapy values to the chosen Connect IQ
+/// watchface or watch app and datafields, built only from what it reads from the host.
+/// Devices and settings are saved in its `rawState`.
+///
+/// With *Enable Watch Commands* on (off by default), one app on one watch can send carbs, overrides
+/// and temp targets, never insulin (`GarminCommandProcessor`).
 public final class GarminSmartwatchManager: NSObject {
     public static let pluginIdentifier = "GarminSmartwatchManager"
     public static let localizedTitle = LocalizedString("Garmin", comment: "Title of the Garmin watch manager")
+
+    /// The app the plugin runs in, as its icon names it, for texts that mention it.
+    public static var hostName: String {
+        declaredHostName ?? LocalizedString("The app", comment: "Stands in for the app's name when it has none")
+    }
+
+    /// How old a watch command may be, for the settings text.
+    public static var maximumCommandAge: TimeInterval { GarminCommandProcessor.maximumCommandAge }
 
     /// Connect IQ is set up once per launch, though the plugin may be added more than once.
     private static var isConnectIQInitialized = false
@@ -97,6 +107,8 @@ public final class GarminSmartwatchManager: NSObject {
     /// What an app is still owed after its send failed for good; the latest state wins. Main queue only.
     struct OwedDelivery: Equatable {
         var stateHash: Int?
+        /// The preset list, read again when it is sent. Only ever owed to the command app.
+        var presets = false
     }
 
     /// The send result is the readiness signal: readiness never gates a send, because a missed
@@ -121,6 +133,37 @@ public final class GarminSmartwatchManager: NSObject {
 
     /// Set on the main queue by `delete()`: nothing is sent or retried after it, whatever is still queued.
     private(set) var isDeleted = false
+
+    // MARK: - Commands
+
+    /// Cancels waiting commands when commands are turned off or the command app or watch changes.
+    let commandAuthorization = GarminCommandAuthorization()
+
+    /// One per manager, so its request cache sees every request.
+    @MainActor private lazy var commandProcessor = GarminCommandProcessor(
+        host: self,
+        authorization: commandAuthorization,
+        log: { [weak self] in self?.log($0) }
+    )
+
+    /// The preset push in progress; a newer one replaces it, as it reads everything again.
+    @MainActor private var presetsTask: Task<Void, Never>?
+
+    /// Apps told that commands are on, by `deliveryKey(for:)`. Once one may no longer send them it is
+    /// owed an "off"; saved, so also after a relaunch. Each "on" gets a new value, so a late
+    /// confirmation of an earlier "off" doesn't count for it. Main queue only.
+    private(set) var toldCommandsOn: [String: UUID] = [:] {
+        didSet {
+            guard !isDeleted, Set(toldCommandsOn.keys) != Set(oldValue.keys) else { return }
+            smartwatchManagerDelegate?.smartwatchManagerDidUpdateState(self)
+        }
+    }
+
+    /// The `toldCommandsOn` values whose "off" is on its way.
+    private var commandsOffInFlight: [String: UUID] = [:]
+
+    /// Command apps already sent the wake-up notice since launch or registration.
+    private var wokenCommandApps: Set<String> = []
 
     /// Garmin Connect isn't installed: device selection and sending can't work.
     public private(set) var isConnectMobileMissing = false
@@ -153,8 +196,13 @@ public final class GarminSmartwatchManager: NSObject {
 
     /// The watch apps and display choices; changing them re-registers or resends as needed.
     public var settings: GarminWatchSettings {
+        willSet {
+            // Before the new value is stored, so a waiting command can't pass its last check.
+            commandAuthorization.settingsWillChange(from: settings, to: newValue)
+        }
         didSet {
             guard settings != oldValue else { return }
+            settings.settleCommandWatch(after: oldValue, watches: devices.compactMap { $0.uuid })
             settingsDidChange(from: oldValue)
             stateDidChange.send()
             smartwatchManagerDelegate?.smartwatchManagerDidUpdateState(self)
@@ -164,6 +212,12 @@ public final class GarminSmartwatchManager: NSObject {
     /// Array of Garmin `IQDevice` objects currently tracked.
     /// Changing this property triggers re-registration and saves the devices.
     public private(set) var devices: [IQDevice] = [] {
+        willSet {
+            // First, so a watch being removed can't send commands any more.
+            var kept = settings
+            kept.clearCommandWatch(unlessIn: newValue.compactMap { $0.uuid })
+            if kept != settings { settings = kept }
+        }
         didSet {
             registerDevices(devices)
             stateDidChange.send()
@@ -196,6 +250,8 @@ public final class GarminSmartwatchManager: NSObject {
         restored.watchApp = fitting
         settings = restored
         self.connectIQClient = connectIQClient
+        let toldKeys = Set(rawState["toldCommandsOn"] as? [String] ?? [])
+        toldCommandsOn = Dictionary(uniqueKeysWithValues: toldKeys.map { ($0, UUID()) })
         let saved = (rawState["devices"] as? Data).flatMap { try? decoder.decode([GarminDevice].self, from: $0) } ?? []
         super.init()
         start(devices: saved.map(\.iqDevice))
@@ -220,14 +276,14 @@ public final class GarminSmartwatchManager: NSObject {
 
     /// The host app's name as its users see it ("Trio", "Loop"), sent for the watch
     /// to show, as LupedSmartwatchKit does; `nil` if the app declares none.
-    public static var hostName: String? {
+    static var declaredHostName: String? {
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
             ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String
         return name?.isEmpty == false ? name : nil
     }
 
     /// Which host this is, by its name.
-    public static var host: GarminHost { GarminHost(name: hostName) }
+    public static var host: GarminHost { GarminHost(name: declaredHostName) }
 
     /// The host's device log.
     private func log(type: DeviceLogEntryType = .connection, _ message: String) {
@@ -240,17 +296,30 @@ public final class GarminSmartwatchManager: NSObject {
     private var currentDatafields: [GarminDatafield] { settings.datafields }
     private var isWatchfaceDataEnabled: Bool { settings.isWatchfaceDataEnabled }
 
-    /// Which of the chosen watch apps `uuid` is; `nil` for an app the settings don't name.
-    /// Every question about a particular app (its name, what it reads) starts here.
+    /// The only watch app whose commands run.
+    var currentCommandApp: GarminCommandApp { GarminCommandApp(settings) }
+
+    /// The only app that gets the preset list, while commands are on. One app on one watch, never a list.
+    private var commandAppOnCommandWatch: IQApp? {
+        guard settings.isCommandControlEnabled,
+              let watchID = settings.commandWatchID,
+              let appUUID = currentCommandApp.appUUID
+        else { return nil }
+        return watchApps.first { $0.uuid == appUUID && $0.device?.uuid == watchID }
+    }
+
+    /// Which of the watch apps the plugin sends to `uuid` is; `nil` for an app the settings don't
+    /// name. Every question about a particular app (its name, what it reads) starts here.
     func chosenApp(for uuid: UUID?) -> GarminChosenApp? {
         guard let uuid else { return nil }
         if uuid == currentWatchface.watchfaceUUID { return .watchface(currentWatchface) }
         if settings.isWatchAppEnabled, uuid == settings.watchApp.appUUID { return .watchApp(settings.watchApp) }
         if let datafield = currentDatafields.first(where: { $0.datafieldUUID == uuid }) { return .datafield(datafield) }
+        if currentCommandApp == .watchControls, uuid == GarminWatchControls.appUUID { return .watchControls }
         return nil
     }
 
-    /// Returns the display name for an app UUID (watchface, watch app or datafield).
+    /// Returns the display name for an app UUID (watchface, watch app, datafield or Trio-WatchControls).
     private func appDisplayName(for uuid: UUID) -> String {
         chosenApp(for: uuid)?.logName ?? "unknown app"
     }
@@ -279,7 +348,7 @@ public final class GarminSmartwatchManager: NSObject {
             historySpan: settings.historySpan,
             historySpacing: settings.historySpacing,
             maxEntries: nil,
-            hostName: Self.hostName,
+            hostName: Self.declaredHostName,
             timeInRangePeriod: settings.isTimeInRangeEnabled ? settings.timeInRangePeriod : nil,
             timeInRangeTarget: settings.timeInRangeTarget
         )
@@ -288,20 +357,30 @@ public final class GarminSmartwatchManager: NSObject {
 
     /// Re-registers when the watch apps change; resends when what they show changes.
     private func settingsDidChange(from old: GarminWatchSettings) {
+        let commandAppChanged = currentCommandApp != GarminCommandApp(old)
         if settings.watchface != old.watchface || settings.datafields != old.datafields
             || settings.isWatchfaceDataEnabled != old.isWatchfaceDataEnabled
             || settings.isWatchAppEnabled != old.isWatchAppEnabled || settings.watchApp != old.watchApp
+            || commandAppChanged
         {
-            log("Garmin watchface, watch app or data fields changed, re-registering devices")
+            log("Garmin watch apps changed, re-registering devices")
             registerDevices(devices)
         }
+        // Now, while a command watch being removed is still among the devices.
+        sendCommandsOff()
         triggerWatchStateUpdate(triggeredBy: "Settings")
+        // The new command app or watch has no preset list yet.
+        if settings.isCommandControlEnabled != old.isCommandControlEnabled
+            || settings.commandWatchID != old.commandWatchID || commandAppChanged
+        {
+            Task { @MainActor [weak self] in self?.pushPresets(triggeredBy: "Settings") }
+        }
     }
 
     // MARK: - Device & App Registration
 
     /// Registers the given devices for ConnectIQ events (device status changes) and watch app messages.
-    /// It also creates and registers watch apps (watchface, watch app and data fields) for each device.
+    /// It also creates and registers watch apps (watchface, watch app, data fields and Trio-WatchControls) for each device.
     /// - Parameter devices: The devices to register.
     private func registerDevices(_ devices: [IQDevice]) {
         guard !isDeleted else { return }
@@ -346,10 +425,21 @@ public final class GarminSmartwatchManager: NSObject {
                 watchApps.append(datafieldApp)
                 connectIQClient?.registerApp(datafieldApp, delegate: self)
             }
+
+            // On every watch, so one that isn't the command watch is told why it is refused.
+            if currentCommandApp == .watchControls,
+               let watchControlsUUID = GarminWatchControls.appUUID,
+               let watchControlsApp = IQApp(uuid: watchControlsUUID, store: UUID(), device: device)
+            {
+                log("Registered Garmin \(appDetailedName(for: watchControlsUUID))")
+                watchApps.append(watchControlsApp)
+                connectIQClient?.registerApp(watchControlsApp, delegate: self)
+            }
         }
         let registeredKeys = Set(watchApps.compactMap(deliveryKey(for:)))
         owedDeliveries = owedDeliveries.filter { registeredKeys.contains($0.key) }
         forcedStateKeys.formIntersection(registeredKeys)
+        wokenCommandApps.formIntersection(registeredKeys)
     }
 
     // MARK: - Simulator Support
@@ -458,6 +548,10 @@ public final class GarminSmartwatchManager: NSObject {
         }
         lastBroadcast = jsonObject
 
+        // Before the state: some old apps store any message as the state.
+        sendCommandsOff()
+        wakeCommandApps()
+
         for app in watchApps {
             guard let key = deliveryKey(for: app), let device = app.device else { continue }
             let appName = appDisplayName(for: app.uuid)
@@ -521,14 +615,26 @@ public final class GarminSmartwatchManager: NSObject {
         return true
     }
 
-    private func recordOwed(for key: String, stateHash: Int?) {
-        guard let stateHash else { return }
-        owedDeliveries[key] = OwedDelivery(stateHash: stateHash)
+    private func recordOwed(for key: String, stateHash: Int? = nil, presets: Bool = false) {
+        guard stateHash != nil || presets else { return }
+        var owed = owedDeliveries[key] ?? OwedDelivery()
+        if let stateHash { owed.stateHash = stateHash }
+        if presets { owed.presets = true }
+        owedDeliveries[key] = owed
+    }
+
+    /// Whether `app` is the command app on the command watch.
+    private func getsPresets(_ app: IQApp) -> Bool {
+        guard let commandApp = commandAppOnCommandWatch else { return false }
+        return deliveryKey(for: app) == deliveryKey(for: commandApp)
     }
 
     /// Any delivered message proves the channel, so what the app is still owed goes out now.
     private func flushOwed(to app: IQApp, key: String, appName: String) {
         guard !isDeleted, let owed = owedDeliveries.removeValue(forKey: key) else { return }
+        if owed.presets, getsPresets(app) {
+            Task { @MainActor [weak self] in self?.pushPresets(triggeredBy: "OwedDelivery") }
+        }
         guard owed.stateHash != nil, let state = lastBroadcast else { return }
         let (payload, stateHash) = appPayload(state, for: app)
         if lastSentDataHashes[key] != stateHash {
@@ -550,8 +656,8 @@ public final class GarminSmartwatchManager: NSObject {
     /// An app installed or updated while the host runs answers again after a reconnect, so the
     /// device's apps are tried again instead of waiting for a re-registration.
     private func clearAbsentMarks(on deviceUUID: UUID) {
-        let keys = watchApps.filter { $0.device?.uuid == deviceUUID }.compactMap(deliveryKey(for:))
-        absentApps.subtract(keys)
+        // By key, as an app owed an "off" may not be registered any more.
+        absentApps = absentApps.filter { !$0.hasSuffix("-\(deviceUUID.uuidString)") }
     }
 
     // MARK: - Devices
@@ -592,10 +698,19 @@ public final class GarminSmartwatchManager: NSObject {
     // MARK: - Helper: Sending Messages
 
     /// Sends with one resend after `sendRetryDelay` for other failures; a final failure leaves the
-    /// state owed. `AppNotFound` is never resent: the app isn't installed.
-    func sendMessage(_ msg: Any, to app: IQApp, appName: String, stateHash: Int? = nil, isRetry: Bool = false) {
+    /// state or preset list owed. `AppNotFound` is never resent: the app isn't installed.
+    func sendMessage(
+        _ msg: Any,
+        to app: IQApp,
+        appName: String,
+        stateHash: Int? = nil,
+        isPresets: Bool = false,
+        isRetry: Bool = false
+    ) {
         // Covers a resend still waiting for its delay and anything queued before `delete()`.
         guard !isDeleted else { return }
+        // Commands may have been turned off or moved before a resend.
+        guard !isPresets || getsPresets(app) else { return }
         connectIQClient?.send(msg, to: app) { [weak self] result in
             self?.onMain {
                 // A late completion after `delete()` must not flush owed sends.
@@ -605,23 +720,132 @@ public final class GarminSmartwatchManager: NSObject {
                     self.log("Sent to Garmin \(appName)")
                     self.absentApps.remove(key)
                     if let stateHash { self.lastSentDataHashes[key] = stateHash }
+                    if isPresets { self.owedDeliveries[key]?.presets = false }
                     self.flushOwed(to: app, key: key, appName: appName)
                 case .failure_AppNotFound:
                     self.log("Garmin \(appName) not installed, skipped until re-registered or heard from")
                     self.absentApps.insert(key)
-                    self.recordOwed(for: key, stateHash: stateHash)
+                    self.recordOwed(for: key, stateHash: stateHash, presets: isPresets)
                 default:
                     let reason = NSStringFromSendMessageResult(result) ?? "\(result.rawValue)"
                     if isRetry {
                         self.log(type: .error, "Sending to Garmin \(appName) failed after retry (\(reason))")
-                        self.recordOwed(for: key, stateHash: stateHash)
+                        self.recordOwed(for: key, stateHash: stateHash, presets: isPresets)
                     } else {
                         self.log(type: .error, "Sending to Garmin \(appName) failed, retrying (\(reason))")
                         DispatchQueue.main.asyncAfter(deadline: .now() + self.sendRetryDelay) { [weak self] in
-                            self?.sendMessage(msg, to: app, appName: appName, stateHash: stateHash, isRetry: true)
+                            self?.sendMessage(
+                                msg,
+                                to: app,
+                                appName: appName,
+                                stateHash: stateHash,
+                                isPresets: isPresets,
+                                isRetry: true
+                            )
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // MARK: - Presets
+
+    /// Sends the preset list, with the command switch and limits, to the command app on the command
+    /// watch, outside the state broadcast. One that can't be delivered stays owed.
+    @MainActor func pushPresets(triggeredBy trigger: String) {
+        presetsTask?.cancel()
+        presetsTask = nil
+        guard !isDeleted, smartwatchManagerDelegate != nil, commandAppOnCommandWatch != nil else { return }
+        presetsTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let presets = await self.commandProcessor.presets()
+            // Looked up again: commands may have been turned off or moved during the wait.
+            guard !Task.isCancelled, !self.isDeleted,
+                  let app = self.commandAppOnCommandWatch, let key = self.deliveryKey(for: app), let device = app.device
+            else { return }
+            let appName = self.appDisplayName(for: app.uuid)
+            guard self.isReachable(key: key, device: device, appName: appName) else {
+                self.recordOwed(for: key, presets: true)
+                return
+            }
+            self.wakeCommandApps()
+            self.log("Sending presets to Garmin \(appName) (\(trigger))")
+            self.sendPresetList(GarminCommandEnvelope.presetsResponse(presets), to: app, key: key, appName: appName)
+        }
+    }
+
+    private func sendPresetList(_ list: [String: Any], to app: IQApp, key: String, appName: String) {
+        // First, as a list may arrive though its send is reported as failed.
+        toldCommandsOn[key] = UUID()
+        sendMessage(list, to: app, appName: appName, isPresets: true)
+    }
+
+    /// `list` goes only to the app `getsPresets` names. Any other command app is told commands are off.
+    private func answerPresetRequest(with list: [String: Any], from app: IQApp, appName: String) {
+        guard let key = deliveryKey(for: app) else { return }
+        if getsPresets(app) {
+            log("Answering the presets request from Garmin \(appName)")
+            sendPresetList(list, to: app, key: key, appName: appName)
+        } else if let appUUID = app.uuid, GarminCommandApp.appUUIDs.contains(appUUID) {
+            toldCommandsOn[key] = UUID()
+            sendCommandsOff()
+        } else {
+            log("Garmin presets request from \(appName) not answered, it isn't a command app")
+        }
+    }
+
+    // MARK: - Commands off
+
+    /// Sends the "off" that apps in `toldCommandsOn` are owed. It only updates the watch: the phone
+    /// refuses their commands either way. If it fails, the next state, reconnect or message tries again.
+    /// - Parameter includingCommandApp: Also the current command app, when the plugin is deleted.
+    private func sendCommandsOff(includingCommandApp: Bool = false) {
+        guard !isDeleted, !toldCommandsOn.isEmpty else { return }
+        let current = includingCommandApp ? nil : commandAppOnCommandWatch.flatMap(deliveryKey(for:))
+        for device in devices {
+            for commandApp in [GarminCommandApp.complication, .watchControls] {
+                // It may not be in `watchApps` any more.
+                guard let app = IQApp(uuid: commandApp.appUUID, store: UUID(), device: device),
+                      let key = deliveryKey(for: app), key != current,
+                      let told = toldCommandsOn[key], commandsOffInFlight[key] != told,
+                      !absentApps.contains(key), !disconnectedDevices.contains(device.uuid)
+                else { continue }
+                log("Telling Garmin \(commandApp.displayName) that commands are off")
+                commandsOffInFlight[key] = told
+                connectIQClient?.send(GarminCommandEnvelope.commandsOffResponse(), to: app) { [weak self] result in
+                    self?.onMain {
+                        guard let self, !self.isDeleted else { return }
+                        if self.commandsOffInFlight[key] == told { self.commandsOffInFlight[key] = nil }
+                        switch result {
+                        case .success:
+                            if self.toldCommandsOn[key] == told { self.toldCommandsOn[key] = nil }
+                        case .failure_AppNotFound:
+                            self.absentApps.insert(key)
+                        default:
+                            let reason = NSStringFromSendMessageResult(result) ?? "\(result.rawValue)"
+                            self.log(type: .error, "Garmin \(commandApp.displayName) not told that commands are off (\(reason))")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Another phone app may have told the command app to stand down, which freezes its glucose, and
+    /// the plugin can't know. So it is woken once per launch on every watch, even with commands off.
+    private func wakeCommandApps() {
+        guard !isDeleted else { return }
+        for app in watchApps where app.uuid == currentCommandApp.appUUID {
+            guard let key = deliveryKey(for: app), let device = app.device,
+                  !wokenCommandApps.contains(key), !absentApps.contains(key), !disconnectedDevices.contains(device.uuid)
+            else { continue }
+            wokenCommandApps.insert(key)
+            let notice = GarminCommandEnvelope.wakeUpNotice(commandApp: currentCommandApp)
+            connectIQClient?.send(notice, to: app) { [weak self] result in
+                guard result != .success else { return }
+                // The next state tries again.
+                self?.onMain { self?.wokenCommandApps.remove(key) }
             }
         }
     }
@@ -737,6 +961,9 @@ extension GarminSmartwatchManager: IQUIOverrideDelegate, IQDeviceEventDelegate, 
         disconnectedDevices.remove(device.uuid)
         // A datafield or watchface installed or updated meanwhile gets what it is owed now.
         clearAbsentMarks(on: device.uuid)
+        // A send cut off by the lost connection may never have been answered.
+        commandsOffInFlight.removeAll()
+        sendCommandsOff()
         flushOwed(on: device)
 
         // Trigger a data send now that device is ready
@@ -746,9 +973,9 @@ extension GarminSmartwatchManager: IQUIOverrideDelegate, IQDeviceEventDelegate, 
 
     // MARK: - IQAppMessageDelegate
 
-    /// Called when a message arrives from a Garmin watch app (watchface or data field).
-    /// If the watch requests a "status" update, the watch state is prepared again
-    /// and re-send the watch state data.
+    /// Called when a message arrives from a Garmin watch app (watchface, datafield or command app).
+    /// A status request sends the watch state again; a preset request or command is answered only to
+    /// the app that sent it.
     /// - Parameters:
     ///   - message: The message content from the watch app.
     ///   - app: The watch app sending the message.
@@ -767,7 +994,6 @@ extension GarminSmartwatchManager: IQUIOverrideDelegate, IQDeviceEventDelegate, 
             return
         }
         let appName = appDisplayName(for: appUUID)
-        log("Message received from Garmin \(appName)")
         let registered = watchApps.first { $0.uuid == appUUID && $0.device?.uuid == app.device?.uuid }
         let registeredKey = registered.flatMap(deliveryKey(for:))
 
@@ -776,22 +1002,59 @@ extension GarminSmartwatchManager: IQUIOverrideDelegate, IQDeviceEventDelegate, 
             absentApps.remove(registeredKey)
             flushOwed(to: registered, key: registeredKey, appName: appName)
         }
+        sendCommandsOff()
 
-        // If watch requests status update, send current data via unified path
-        guard let statusString = message as? String, statusString == "status" else {
+        guard let watchID = app.device?.uuid, devices.contains(where: { $0.uuid == watchID }) else {
+            log("Ignored message from a Garmin watch that isn't chosen")
             return
         }
-
-        // A watch app that starts empty gets the state even when it already confirmed it;
-        // a watchface or datafield gets only what it hasn't got (`GarminStatusReply`).
-        if let registeredKey, (chosenApp(for: appUUID)?.statusReply ?? .always) == .always {
-            lastSentDataHashes[registeredKey] = nil
-            forcedStateKeys.insert(registeredKey)
+        nonisolated(unsafe) let message = message
+        nonisolated(unsafe) let app = app
+        Task { @MainActor [weak self] in
+            guard let self, !self.isDeleted else { return }
+            let router = GarminCommandRouter(processor: self.commandProcessor, log: { [weak self] in self?.log($0) })
+            let outcome = await router.route(
+                message,
+                from: appUUID,
+                on: watchID,
+                isRegistered: registeredKey != nil,
+                // Only so a refusal is answered; the processor decides what runs.
+                isCommandApp: GarminCommandApp.appUUIDs.contains(appUUID),
+                appName: appName
+            )
+            guard !self.isDeleted else { return }
+            self.handle(outcome, from: app, appUUID: appUUID, registeredKey: registeredKey, appName: appName)
         }
+    }
 
-        // Use triggerWatchStateUpdate for consistent deduplication and debouncing
-        // This prevents double sends when watchface request coincides with determination
-        triggerWatchStateUpdate(triggeredBy: "WatchRequest")
+    @MainActor private func handle(
+        _ outcome: GarminCommandRouter.Outcome,
+        from app: IQApp,
+        appUUID: UUID,
+        registeredKey: String?,
+        appName: String
+    ) {
+        if let reply = outcome.reply {
+            if reply[GarminMessageKey.request] as? String == GarminCommandEnvelope.Request.presets.rawValue {
+                answerPresetRequest(with: reply, from: app, appName: appName)
+            } else {
+                log("Answering Garmin \(appName)")
+                sendMessage(reply, to: app, appName: appName)
+            }
+        }
+        if outcome.refreshesState {
+            // A watch app that starts empty gets the state even when it already confirmed it;
+            // a watchface or datafield gets only what it hasn't got (`GarminStatusReply`).
+            if let registeredKey, (chosenApp(for: appUUID)?.statusReply ?? .always) == .always {
+                lastSentDataHashes[registeredKey] = nil
+                forcedStateKeys.insert(registeredKey)
+            }
+            // Debounced, so a request that coincides with a loop doesn't send twice.
+            triggerWatchStateUpdate(triggeredBy: "WatchRequest")
+        }
+        if outcome.pushesPresets {
+            pushPresets(triggeredBy: "WatchCommand")
+        }
     }
 }
 
@@ -803,6 +1066,7 @@ extension GarminSmartwatchManager: SmartwatchManager {
         var state: RawStateValue = [:]
         state["settings"] = try? encoder.encode(settings)
         state["devices"] = try? encoder.encode(devices.map(GarminDevice.init))
+        state["toldCommandsOn"] = toldCommandsOn.keys.sorted()
         return state
     }
 
@@ -819,6 +1083,10 @@ extension GarminSmartwatchManager: SmartwatchManager {
         guard !isDeleted, !changes.isDisjoint(with: [.glucose, .loop, .presets, .settings]),
               let delegate = smartwatchManagerDelegate
         else { return }
+        // The list has the running preset and the maximum carb entry.
+        if !changes.isDisjoint(with: [.presets, .settings]) {
+            pushPresets(triggeredBy: "Host")
+        }
         readTask?.cancel()
         // A new reading is followed by the loop's result within seconds: wait for it, as
         // Trio's built-in Garmin support does, so the watch gets one message per reading
@@ -889,7 +1157,13 @@ extension GarminSmartwatchManager: SmartwatchManager {
     /// state updates from sending anything afterwards.
     public func delete() async {
         await MainActor.run {
+            // First, so a waiting command can't still reach the host.
+            commandAuthorization.revokeAll()
+            // Only watches in range hear it; nothing is left to tell the others later.
+            sendCommandsOff(includingCommandApp: true)
             isDeleted = true
+            presetsTask?.cancel()
+            presetsTask = nil
             readTask?.cancel()
             readTask = nil
             cancellables.removeAll()
@@ -901,6 +1175,9 @@ extension GarminSmartwatchManager: SmartwatchManager {
             absentApps.removeAll()
             lastSentDataHashes.removeAll()
             forcedStateKeys.removeAll()
+            toldCommandsOn.removeAll()
+            commandsOffInFlight.removeAll()
+            wokenCommandApps.removeAll()
         }
         latestHostData = nil
         await smartwatchManagerDelegate?.retractAlert(identifier: Self.connectMobileMissingAlertIdentifier)
@@ -919,4 +1196,58 @@ extension GarminSmartwatchManager: SmartwatchManager {
 
     public func getSoundBaseURL() -> URL? { nil }
     public func getSounds() -> [Alert.Sound] { [] }
+}
+
+// MARK: - GarminCommandHost
+
+/// Without a delegate (being deleted), every action is refused and every read is empty.
+extension GarminSmartwatchManager: GarminCommandHost {
+    var commandSettings: GarminWatchSettings { settings }
+
+    private func actionDelegate() throws -> SmartwatchManagerDelegate {
+        guard let delegate = smartwatchManagerDelegate else { throw SmartwatchActionError.notAllowed }
+        return delegate
+    }
+
+    func addCarbEntry(_ grams: Double, date: Date, request: GarminWatchCommandRequest) async throws -> Double {
+        try await actionDelegate().smartwatchManager(self, addCarbEntry: grams, absorptionTime: nil, date: date, request: remoteRequest(request))
+    }
+
+    /// What the host keeps with the carb entry; the plugin logs the same request ID.
+    private func remoteRequest(_ request: GarminWatchCommandRequest) -> RemoteRequest {
+        RemoteRequest(
+            serviceIdentifier: pluginIdentifier,
+            requestId: request.requestID.uuidString,
+            requester: localizedTitle,
+            requestedAt: request.date
+        )
+    }
+
+    func enactOverride(_ presetID: String?) async throws {
+        try await actionDelegate().smartwatchManager(self, enactOverride: presetID)
+    }
+
+    func enactTempTarget(_ presetID: String?) async throws {
+        try await actionDelegate().smartwatchManager(self, enactTempTarget: presetID)
+    }
+
+    func overridePresets() async -> [TemporaryPreset] {
+        await smartwatchManagerDelegate?.smartwatchManagerOverridePresets(self) ?? []
+    }
+
+    func activeOverride() async -> TemporaryScheduleOverride? {
+        await smartwatchManagerDelegate?.smartwatchManagerActiveOverride(self)
+    }
+
+    func tempTargetPresets() async -> [TemporaryPreset]? {
+        await smartwatchManagerDelegate?.smartwatchManagerTempTargetPresets(self)
+    }
+
+    func activeTempTarget() async -> TemporaryScheduleOverride? {
+        await smartwatchManagerDelegate?.smartwatchManagerActiveTempTarget(self)
+    }
+
+    func maximumCarbEntry() async -> Double? {
+        await smartwatchManagerDelegate?.smartwatchManagerMaximumCarbEntry(self)
+    }
 }
