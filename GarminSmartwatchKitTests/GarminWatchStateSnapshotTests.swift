@@ -1121,11 +1121,13 @@ import Testing
         rig.manager.settings = settings
         rig.manager.smartwatchManagerDelegate = host
 
-        func sentOverride() -> String? {
-            (rig.sends(to: watchApp).last?.message as? [[String: Any]])?.first?["override"] as? String
+        /// Only the states: with commands on, the watch app gets the preset list too.
+        func states() -> [[[String: Any]]] {
+            rig.sends(to: watchApp).compactMap { $0.message as? [[String: Any]] }
         }
+        func sentOverride() -> String? { states().last?.first?["override"] as? String }
         rig.manager.hostDataDidChange(.loop)
-        #expect(await rig.eventually(timeout: 10) { rig.sends(to: watchApp).count == 1 })
+        #expect(await rig.eventually(timeout: 10) { states().count == 1 })
         #expect(sentOverride() == nil)
 
         host.activeOverride = TemporaryScheduleOverride(
@@ -1137,12 +1139,12 @@ import Testing
             syncIdentifier: UUID()
         )
         rig.manager.hostDataDidChange(.presets)
-        #expect(await rig.eventually(timeout: 10) { rig.sends(to: watchApp).count == 2 })
+        #expect(await rig.eventually(timeout: 10) { states().count == 2 })
         #expect(sentOverride() == "Override")
 
         host.activeOverride = nil
         rig.manager.hostDataDidChange(.presets)
-        #expect(await rig.eventually(timeout: 10) { rig.sends(to: watchApp).count == 3 })
+        #expect(await rig.eventually(timeout: 10) { states().count == 3 })
         #expect(sentOverride() == nil)
         #expect(rig.sends(to: watchface).count == 1, "Nothing changed for the watchface")
         #expect(host.reads == 3)
