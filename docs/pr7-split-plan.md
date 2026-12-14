@@ -281,7 +281,9 @@ the connection are the same for every command app.
   - Touch-first watches: hold the circle for 3 s. Only a hold on the circle counts, with
     some margin around it; a ring shows the progress, "Hold to log" shows from the start,
     and letting go early sends nothing. Try it with a real finger before anyone relies on it.
-  - Boluses (part 5) get more than this: decide it there, with ps2 and the Trio developers.
+  - Boluses (part 5) add a 5-second countdown after that, showing the amount (the user,
+    2026-12-13). BACK or leaving the app stops it: nothing is sent, and the watch says "Not
+    sent" with a buzz. Show ps2 and the Trio developers before building it.
 - Bolus waits for part 5, as everywhere.
 - To dabear's main only once the two apps are there.
 
