@@ -109,7 +109,8 @@ Split in two, so main never has a switch that does nothing:
   checks no age for presets. ps2 raised it for boluses, "not blocking". mountrcg
   measured about 1 s for delivery. The risk is a watch clock more than 30 s behind
   the phone: every command would be refused. Check it on the fenix in 4b.
-- Commands dated up to 60 s ahead still run, as in #7.
+- Commands dated up to 5 s ahead still run, as in dabear's Pebble plugin (the user,
+  2026-12-14; #7 and 4a have 60 s). Changed in 4b; check the watch's clock in the test.
 - Trio is AGPL-3.0-or-later since 1.0.2.133 and the kit is MIT: copy no newer
   Trio code into the kit.
 - Kit tests: `kit_ref` = the branch, `host` = loop, `host_ref` =
@@ -177,6 +178,10 @@ Done when: Kit tests pass, nothing outside the tests creates a processor, and th
 to dabear's main has dabear and ps2 as reviewers. Nothing to test on a watch.
 
 ### 4b: turning it on
+
+**Written and pushed** (2026-12-14, `watch-commands` 93df8a9). Kit tests passed on a6d8560,
+which has all the code. Not tried on a watch yet; the PR waits for that. Its merge into
+`trio-app` conflicts in the manager, the settings and the settings view.
 
 Started from 4a's branch (9e036d3), which is now in main unchanged, so the PR shows only
 4b's commits. Fixes to 4a's code go here too.
@@ -251,12 +256,17 @@ The user's own command apps, in the look already refined. 4a and 4b name only
 Complication and WatchControls because dabear's main has neither app; the checks and
 the connection are the same for every command app.
 
+- **Tested in one Trio build** (2026-12-14): the merge of 4b and the two apps as command
+  apps go in together, as two commits, so the settings can switch between Trio App,
+  Complication and WatchControls.
 - **Kit, on `trio-app`** once 4b is merged there: Trio App and Loop App as
   `GarminCommandApp` cases, with their IDs in `appUUIDs`, and tests. The Watch App
   setting (0aa1398) decides: `watchApp` can be the command app while `isWatchAppEnabled`
   is on. Commands are only accepted from the app that fits the host (`GarminHost`); an
   unknown host uses the app the user chose. Until then the phone refuses theirs
-  ("Commands are handled by another watch app").
+  ("Commands are handled by another watch app"). Add both to the list in
+  `sendCommandsOff` too, which names only Complication and WatchControls (4b, 38e82cd), or
+  they are never told that commands are off; with a test.
 - **Which one (decided 2026-12-13):** the Watch App while it is on, then Complication as
   the watchface, then WatchControls. Extend 4a's test over every combination to the Watch
   App setting and the hosts: never more than one. The settings show which app it is.
@@ -266,7 +276,8 @@ the connection are the same for every command app.
   commands on in only one of them.
 - **Watch apps (`GarminSmartwatchApp`)**: carb, override and temp target screens with
   a confirm step (below), in the shared code, sending the v1 message format from part 3 and
-  showing the phone's answer. They only ask for status today.
+  showing the phone's answer. Built on the branch `watch-commands` (2e51548, cce11a3,
+  c533694), simulator only; into `main` once the test on the fenix goes well.
 - **Opening the commands (decided 2026-12-12)**: one standard Garmin menu, not a screen
   of its own to scroll to. START opens it on every watch.
   - Garmin's own marks, no "+" of ours (the user, 2026-12-13): the tab at the right edge on
@@ -383,8 +394,6 @@ one screen it was too crowded.
   a watch that Garmin delivery fits.
 - Phone boluses also start the 6-minute hold. Use the host's dose history or
   IOB, not only the watch's own boluses.
-- Look again at the 60 s a command may be dated ahead (#7's, kept in 4a): dabear's
-  Pebble plugin allows 5 s.
 
 The rest of #7's bolus part comes along as is:
 - *Allow Bolus Commands*;
