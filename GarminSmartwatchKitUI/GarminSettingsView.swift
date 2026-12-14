@@ -59,6 +59,8 @@ final class GarminSettingsModel: ObservableObject {
 
 /// The info button's sheet in the commands section.
 private struct GarminCommandsHelpView: View {
+    /// The host's own watch app, or the chosen one on an unknown host.
+    let watchApp: GarminWatchApp
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -67,7 +69,7 @@ private struct GarminCommandsHelpView: View {
                 Text(LocalizedString("Off by default. The watch can log carbs and start or stop presets. It can never give a bolus.", comment: "Garmin commands help: what it can do"))
             }
             Section(LocalizedString("One app", comment: "Garmin commands help: heading")) {
-                Text(LocalizedString("Complication sends the commands while it is the watchface and Send to Watchface is on. Otherwise Trio-WatchControls does.", comment: "Garmin commands help: the command app"))
+                Text(String(format: LocalizedString("%@ sends the commands while it is on under Watch App. Otherwise Complication does while it is the watchface and Send to Watchface is on, and Trio-WatchControls if not. Commands from any other app are refused.", comment: "Garmin commands help: the command app (the watch app's name)"), watchApp.displayName))
             }
             Section(LocalizedString("One watch", comment: "Garmin commands help: heading")) {
                 Text(LocalizedString("Only the Command Watch can send commands. Your other watches still get glucose. Anyone using the Command Watch can send commands. If you remove the Command Watch, commands stop until you pick another.", comment: "Garmin commands help: the command watch"))
@@ -303,7 +305,7 @@ struct GarminSettingsView: View {
         Section {
             Toggle(LocalizedString("Enable Watch Commands", comment: "Garmin settings: commands toggle"), isOn: $model.settings.isCommandControlEnabled)
             SettingDescription(text: Text(LocalizedString("Log carbs and start or stop presets from one Garmin watch.", comment: "Garmin settings: commands description"))) {
-                GarminCommandsHelpView()
+                GarminCommandsHelpView(watchApp: model.settings.watchApp)
             }
             if model.settings.isCommandControlEnabled, model.devices.isEmpty {
                 Text(LocalizedString("Add a Garmin watch above to use commands.", comment: "Garmin settings: commands on without a watch"))
@@ -311,7 +313,7 @@ struct GarminSettingsView: View {
                     .foregroundStyle(.red)
             } else if model.settings.isCommandControlEnabled {
                 LabeledContent(
-                    LocalizedString("Watch App", comment: "Garmin settings: the one watch app that may send commands"),
+                    LocalizedString("Command App", comment: "Garmin settings: the one watch app that may send commands"),
                     value: GarminCommandApp(model.settings).displayName
                 )
                 Picker(LocalizedString("Command Watch", comment: "Garmin settings: the one watch that may send commands"), selection: $model.settings.commandWatchID) {

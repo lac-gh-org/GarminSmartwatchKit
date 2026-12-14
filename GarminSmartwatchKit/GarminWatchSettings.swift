@@ -467,18 +467,27 @@ public enum GarminWatchControls {
     public static let historySpan: TimeInterval = 0
 }
 
-/// The one watch app allowed to send commands; with both command apps installed, both
-/// would otherwise prompt. The raw values are the `owner` the watch apps read.
+/// The one watch app allowed to send commands; with several command apps installed, each
+/// would otherwise prompt. The raw values are the `owner` Complication and WatchControls read.
 /// From mountrcg/Tai (MIT): https://github.com/mountrcg/Tai
-public enum GarminCommandApp: String, Sendable {
+public enum GarminCommandApp: String, CaseIterable, Sendable {
+    case trioApp
+    case loopApp
     case complication
     case watchControls
     case none
 
-    /// The watchface choice decides, since Complication then runs in the watchface slot;
-    /// only while it gets data, as it isn't registered otherwise.
-    public init(_ settings: GarminWatchSettings) {
-        if settings.watchface == .complication, settings.isWatchfaceDataEnabled {
+    /// The watch app while it gets data, but never the other host's. Then the watchface choice
+    /// decides, since Complication runs in the watchface slot; only while it gets data, as it
+    /// isn't registered otherwise.
+    public init(_ settings: GarminWatchSettings, host: GarminHost = GarminSmartwatchManager.host) {
+        let watchApp = settings.watchApp
+        if settings.isCommandControlEnabled, settings.isWatchAppEnabled, watchApp.fitting(host) == watchApp {
+            switch watchApp {
+            case .trioApp: self = .trioApp
+            case .loopApp: self = .loopApp
+            }
+        } else if settings.watchface == .complication, settings.isWatchfaceDataEnabled {
             self = .complication
         } else {
             self = settings.isCommandControlEnabled ? .watchControls : .none
@@ -487,6 +496,8 @@ public enum GarminCommandApp: String, Sendable {
 
     public var appUUID: UUID? {
         switch self {
+        case .trioApp: return GarminWatchApp.trioApp.appUUID
+        case .loopApp: return GarminWatchApp.loopApp.appUUID
         case .complication: return GarminWatchface.complication.watchfaceUUID
         case .watchControls: return GarminWatchControls.appUUID
         case .none: return nil
@@ -495,14 +506,16 @@ public enum GarminCommandApp: String, Sendable {
 
     public var displayName: String {
         switch self {
+        case .trioApp: return GarminWatchApp.trioApp.displayName
+        case .loopApp: return GarminWatchApp.loopApp.displayName
         case .complication: return GarminWatchface.complication.displayName
         case .watchControls: return GarminWatchControls.displayName
         case .none: return LocalizedString("None", comment: "Garmin command app: none")
         }
     }
 
-    /// Both command apps, whichever is current.
-    public static let appUUIDs = Set([GarminWatchface.complication.watchfaceUUID, GarminWatchControls.appUUID].compactMap { $0 })
+    /// Every command app, whichever is current. Only says who is told that commands are off; it grants nothing.
+    public static let appUUIDs = Set(allCases.compactMap(\.appUUID))
 }
 
 // MARK: - Settings

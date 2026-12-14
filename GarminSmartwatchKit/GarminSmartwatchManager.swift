@@ -137,7 +137,7 @@ public final class GarminSmartwatchManager: NSObject {
     // MARK: - Commands
 
     /// Cancels waiting commands when commands are turned off or the command app or watch changes.
-    let commandAuthorization = GarminCommandAuthorization()
+    let commandAuthorization: GarminCommandAuthorization
 
     /// One per manager, so its request cache sees every request.
     @MainActor private lazy var commandProcessor = GarminCommandProcessor(
@@ -231,6 +231,7 @@ public final class GarminSmartwatchManager: NSObject {
         var initial = GarminWatchSettings()
         initial.watchApp = initial.watchApp.fitting(GarminSmartwatchManager.host)
         settings = initial
+        commandAuthorization = GarminCommandAuthorization()
         super.init()
         start(devices: [])
     }
@@ -249,6 +250,7 @@ public final class GarminSmartwatchManager: NSObject {
         hasUnsavedCorrection = fitting != restored.watchApp
         restored.watchApp = fitting
         settings = restored
+        commandAuthorization = GarminCommandAuthorization(hostApp: host)
         self.connectIQClient = connectIQClient
         let toldKeys = Set(rawState["toldCommandsOn"] as? [String] ?? [])
         toldCommandsOn = Dictionary(uniqueKeysWithValues: toldKeys.map { ($0, UUID()) })
@@ -297,7 +299,7 @@ public final class GarminSmartwatchManager: NSObject {
     private var isWatchfaceDataEnabled: Bool { settings.isWatchfaceDataEnabled }
 
     /// The only watch app whose commands run.
-    var currentCommandApp: GarminCommandApp { GarminCommandApp(settings) }
+    var currentCommandApp: GarminCommandApp { commandAuthorization.commandApp(for: settings) }
 
     /// The only app that gets the preset list, while commands are on. One app on one watch, never a list.
     private var commandAppOnCommandWatch: IQApp? {
@@ -357,7 +359,7 @@ public final class GarminSmartwatchManager: NSObject {
 
     /// Re-registers when the watch apps change; resends when what they show changes.
     private func settingsDidChange(from old: GarminWatchSettings) {
-        let commandAppChanged = currentCommandApp != GarminCommandApp(old)
+        let commandAppChanged = currentCommandApp != commandAuthorization.commandApp(for: old)
         if settings.watchface != old.watchface || settings.datafields != old.datafields
             || settings.isWatchfaceDataEnabled != old.isWatchfaceDataEnabled
             || settings.isWatchAppEnabled != old.isWatchAppEnabled || settings.watchApp != old.watchApp
@@ -804,9 +806,9 @@ public final class GarminSmartwatchManager: NSObject {
         guard !isDeleted, !toldCommandsOn.isEmpty else { return }
         let current = includingCommandApp ? nil : commandAppOnCommandWatch.flatMap(deliveryKey(for:))
         for device in devices {
-            for commandApp in [GarminCommandApp.complication, .watchControls] {
+            for commandApp in GarminCommandApp.allCases {
                 // It may not be in `watchApps` any more.
-                guard let app = IQApp(uuid: commandApp.appUUID, store: UUID(), device: device),
+                guard let appUUID = commandApp.appUUID, let app = IQApp(uuid: appUUID, store: UUID(), device: device),
                       let key = deliveryKey(for: app), key != current,
                       let told = toldCommandsOn[key], commandsOffInFlight[key] != told,
                       !absentApps.contains(key), !disconnectedDevices.contains(device.uuid)
@@ -832,16 +834,18 @@ public final class GarminSmartwatchManager: NSObject {
         }
     }
 
-    /// Another phone app may have told the command app to stand down, which freezes its glucose, and
-    /// the plugin can't know. So it is woken once per launch on every watch, even with commands off.
+    /// Another phone app may have told Complication or WatchControls to stand down, which freezes its
+    /// glucose, and the plugin can't know. So the one that gets data is woken once per launch on every
+    /// watch, even when it may not send commands. Trio App and Loop App never stand down.
     private func wakeCommandApps() {
         guard !isDeleted else { return }
-        for app in watchApps where app.uuid == currentCommandApp.appUUID {
-            guard let key = deliveryKey(for: app), let device = app.device,
+        for app in watchApps {
+            guard let commandApp = [GarminCommandApp.complication, .watchControls].first(where: { $0.appUUID == app.uuid }),
+                  let key = deliveryKey(for: app), let device = app.device,
                   !wokenCommandApps.contains(key), !absentApps.contains(key), !disconnectedDevices.contains(device.uuid)
             else { continue }
             wokenCommandApps.insert(key)
-            let notice = GarminCommandEnvelope.wakeUpNotice(commandApp: currentCommandApp)
+            let notice = GarminCommandEnvelope.wakeUpNotice(commandApp: commandApp)
             connectIQClient?.send(notice, to: app) { [weak self] result in
                 guard result != .success else { return }
                 // The next state tries again.

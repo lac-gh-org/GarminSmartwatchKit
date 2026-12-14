@@ -37,7 +37,36 @@ import Testing
         #expect(GarminCommandApp.watchControls.appUUID == GarminWatchControls.appUUID)
         #expect(GarminCommandApp.none.appUUID == nil)
         #expect(GarminWatchControls.appUUID == UUID(uuidString: "d504737e-8315-48d4-b07e-4c421ffb6f54"))
-        #expect(GarminCommandApp.appUUIDs == [GarminWatchface.complication.watchfaceUUID!, GarminWatchControls.appUUID!])
+        #expect(GarminCommandApp.trioApp.appUUID == UUID(uuidString: "fbab5ed8-4aa6-4f53-8fb5-732660aa2e34"))
+        #expect(GarminCommandApp.loopApp.appUUID == UUID(uuidString: "9004da04-2458-4440-820d-cb3b073160a0"))
+        #expect(GarminCommandApp.appUUIDs == [
+            GarminWatchApp.trioApp.appUUID!, GarminWatchApp.loopApp.appUUID!,
+            GarminWatchface.complication.watchfaceUUID!, GarminWatchControls.appUUID!
+        ])
+    }
+
+    @Test("The watch app comes before the watchface while it is on and fits the host", arguments: [GarminWatchface.trio, .complication])
+    func watchAppFirst(watchface: GarminWatchface) {
+        var settings = settings(watchface, commands: true)
+        let without = GarminCommandApp(settings)
+        for (watchApp, expected, fitting, other) in [
+            (GarminWatchApp.trioApp, GarminCommandApp.trioApp, GarminHost.trio, GarminHost.loop),
+            (.loopApp, .loopApp, .loop, .trio)
+        ] {
+            settings.watchApp = watchApp
+            settings.isWatchAppEnabled = true
+            #expect(GarminCommandApp(settings, host: fitting) == expected)
+            #expect(GarminCommandApp(settings, host: .unknown) == expected, "The user's choice")
+            #expect(GarminCommandApp(settings, host: other) == without, "The other host's app")
+            settings.isWatchAppEnabled = false
+            #expect(GarminCommandApp(settings, host: fitting) == without)
+        }
+    }
+
+    @Test("With commands off the watch app is never the command app") func watchAppCommandsOff() {
+        var settings = settings(.trio, commands: false)
+        settings.isWatchAppEnabled = true
+        #expect(GarminCommandApp(settings, host: .trio) == .none)
     }
 
     @Test("The owner the watch reads is the raw value") func rawValues() {
@@ -743,6 +772,154 @@ import Testing
     }
 
     private var state: Data { Data(#"[{"sgv":120,"direction":"Flat"}]"#.utf8) }
+}
+
+// MARK: - Trio App and Loop App
+
+/// Trio App in Trio and Loop App in Loop as the command app, on one watch.
+@MainActor @Suite("Garmin commands from Trio App and Loop App", .serialized) struct GarminWatchAppCommandTests {
+    @MainActor private struct Rig {
+        let manager: GarminSmartwatchManager
+        let spy = SpyConnectIQClient()
+        /// The manager holds its delegate weakly.
+        let host = RecordingHost()
+        let device = IQDevice(id: UUID(), modelName: "fenix 9 Pro", friendlyName: "A")!
+        let watchApp: GarminWatchApp
+
+        var appUUID: UUID { watchApp.appUUID! }
+        var otherHostsAppUUID: UUID { (watchApp == .trioApp ? GarminWatchApp.loopApp : .trioApp).appUUID! }
+    }
+
+    private let complicationUUID = GarminWatchface.complication.watchfaceUUID!
+    private let watchControlsUUID = GarminWatchControls.appUUID!
+
+    /// The watch app on, commands on, Complication as the watchface and no datafields.
+    private func start(_ host: GarminHost) async throws -> Rig {
+        let manager = try #require(GarminSmartwatchManager(rawState: [:], host: host, connectIQClient: nil))
+        let rig = Rig(manager: manager, watchApp: GarminWatchApp.trioApp.fitting(host))
+        manager.connectIQClient = rig.spy
+        manager.sendRetryDelay = 0.05
+        manager.smartwatchManagerDelegate = rig.host
+        #expect(manager.settings.watchApp == rig.watchApp)
+        manager.updateDeviceList([rig.device])
+        change(rig) {
+            $0.watchface = .complication
+            $0.datafields = []
+            $0.isWatchAppEnabled = true
+            $0.isCommandControlEnabled = true
+        }
+        await settle()
+        return rig
+    }
+
+    private func change(_ rig: Rig, _ change: (inout GarminWatchSettings) -> Void) {
+        var settings = rig.manager.settings
+        change(&settings)
+        rig.manager.settings = settings
+    }
+
+    private func settle(_ seconds: Double = 0.2) async {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    /// Whether each preset list sent to `appUUID` had commands on, oldest first.
+    private func lists(_ rig: Rig, to appUUID: UUID) -> [Bool] {
+        rig.spy.sent.filter { $0.appUUID == appUUID }.compactMap {
+            guard let message = $0.message as? [String: Any], message["req"] as? String == "presets" else { return nil }
+            return message["isCommandControlEnabled"] as? Bool
+        }
+    }
+
+    private func sendCarbs(_ rig: Rig, from appUUID: UUID) async {
+        // As Trio App and Loop App send it: lowercase ID, and the time in whole seconds.
+        let message: [String: Any] = [
+            "v": 1, "req": "command", "requestId": UUID().uuidString.lowercased(),
+            "date": NSNumber(value: Int64(Date().timeIntervalSince1970) * 1000),
+            "command": "carbs", "payload": ["carbs": 1]
+        ]
+        rig.manager.receivedMessage(message, from: IQApp(uuid: appUUID, store: UUID(), device: rig.device)!)
+        await settle(0.3)
+    }
+
+    private func acks(_ rig: Rig, to appUUID: UUID) -> [Bool] {
+        rig.spy.sent.filter { $0.appUUID == appUUID }.compactMap {
+            guard let message = $0.message as? [String: Any], message["req"] as? String == "ack" else { return nil }
+            return message["acknowledged"] as? Bool
+        }
+    }
+
+    @Test("The host's own app gets the list and its command runs; every other command app is refused", arguments: [GarminHost.trio, .loop])
+    func onlyHostsApp(host: GarminHost) async throws {
+        let rig = try await start(host)
+        #expect(lists(rig, to: rig.appUUID).last == true)
+        #expect(lists(rig, to: rig.otherHostsAppUUID).isEmpty)
+
+        for appUUID in [rig.otherHostsAppUUID, complicationUUID, watchControlsUUID] {
+            await sendCarbs(rig, from: appUUID)
+            #expect(acks(rig, to: appUUID) == [false])
+        }
+        #expect(rig.host.calls.isEmpty)
+
+        await sendCarbs(rig, from: rig.appUUID)
+        #expect(acks(rig, to: rig.appUUID) == [true])
+        #expect(rig.host.calls.count == 1)
+    }
+
+    @Test("Turning commands off tells the app so", arguments: [GarminHost.trio, .loop])
+    func offWhenTurnedOff(host: GarminHost) async throws {
+        let rig = try await start(host)
+        change(rig) { $0.isCommandControlEnabled = false }
+        #expect(lists(rig, to: rig.appUUID).last == false)
+        #expect(rig.manager.toldCommandsOn.isEmpty)
+
+        await sendCarbs(rig, from: rig.appUUID)
+        #expect(rig.host.calls.isEmpty)
+    }
+
+    @Test("Turning the watch app off moves commands to Complication, revokes and tells the app", arguments: [GarminHost.trio, .loop])
+    func offWhenWatchAppOff(host: GarminHost) async throws {
+        let rig = try await start(host)
+        let epoch = rig.manager.commandAuthorization.current
+        change(rig) { $0.isWatchAppEnabled = false }
+        await settle()
+        #expect(rig.manager.commandAuthorization.current != epoch)
+        #expect(lists(rig, to: rig.appUUID).last == false)
+        #expect(lists(rig, to: complicationUUID).last == true)
+
+        await sendCarbs(rig, from: rig.appUUID)
+        #expect(rig.host.calls.isEmpty)
+        await sendCarbs(rig, from: complicationUUID)
+        #expect(rig.host.calls.count == 1)
+
+        change(rig) { $0.isWatchAppEnabled = true }
+        await settle()
+        #expect(lists(rig, to: complicationUUID).last == false)
+        #expect(lists(rig, to: rig.appUUID).last == true)
+    }
+
+    @Test("With commands off, the app that asks for presets is told so, and still gets glucose")
+    func askedWhileOff() async throws {
+        let rig = try await start(.trio)
+        change(rig) { $0.isCommandControlEnabled = false }
+        let before = lists(rig, to: rig.appUUID).count
+        let app = IQApp(uuid: rig.appUUID, store: UUID(), device: rig.device)!
+        rig.manager.receivedMessage(["v": 1, "req": "presets"] as [String: Any], from: app)
+        await settle()
+        #expect(lists(rig, to: rig.appUUID).count == before + 1)
+        #expect(lists(rig, to: rig.appUUID).last == false)
+
+        rig.manager.broadcastWatchStateData(Data(#"[{"sgv":120,"direction":"Flat"}]"#.utf8))
+        #expect(rig.spy.sent.contains { $0.appUUID == rig.appUUID && $0.message is [[String: Any]] })
+    }
+
+    @Test("Complication is still woken while Trio App is the command app; Trio App needs no waking")
+    func wakesComplication() async throws {
+        let rig = try await start(.trio)
+        rig.manager.broadcastWatchStateData(Data(#"[{"sgv":120,"direction":"Flat"}]"#.utf8))
+        #expect(!rig.spy.notices.isEmpty)
+        #expect(rig.spy.notices.allSatisfy { $0.appUUID == complicationUUID })
+        #expect(rig.spy.notices.allSatisfy { ($0.message as? [String: Any])?["owner"] as? String == "complication" })
+    }
 }
 
 /// A host that records the actions it is asked for and answers its reads with nothing.

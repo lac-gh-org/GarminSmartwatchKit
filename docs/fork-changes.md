@@ -38,7 +38,8 @@ don't add to its conflicts.
    dabear is fine with the two apps (2026-12-12). Wants the watch apps public, or at
    least linked, first.
 2. **Host name** (4608d2a): `host` ("Trio", "Loop", from CFBundleDisplayName) in
-   the first entry, for display only. Watch apps must work without it.
+   the first entry, for display only. Watch apps must work without it. Its property is
+   `declaredHostName` since the merge of part 4b, whose `hostName` is for texts.
 3. **Glucose Colors hidden for a Loop host** (7eb8e4b): needs 2. Uses the host name
    because nothing in the delegate exposes the host's look; raise this with dabear
    (his rule: no functionality from the host name when the delegate exposes it).
@@ -46,6 +47,9 @@ don't add to its conflicts.
    `override`, `overrideEnd`, `tempTarget` and `tempTargetEnd` in the first entry, for
    display only and whether or not commands are on. Only Trio App and Loop App get
    them, so needs 1.
+5. **Commands from Trio App and Loop App**: the watch app is the command app while it is on
+   and fits the host, before Complication and Trio-WatchControls. Still one app, never two.
+   Needs 1 and part 4b.
 
 Possible follow-up to time in range: Trio has its own Statistics Range and lower
 limit (`homeStatsPanelRange`, `timeInRangeType` 70/63) that the kit can't see, so on

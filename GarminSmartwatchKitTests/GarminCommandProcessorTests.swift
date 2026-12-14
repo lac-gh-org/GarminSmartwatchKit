@@ -226,35 +226,102 @@ import Testing
 
     // MARK: - Command app
 
-    @Test("Only ever one app may send commands, whatever the settings, and none while commands are off")
-    func onlyEverOneApp() async {
-        let watchfaceIDs = GarminWatchface.allCases.compactMap(\.watchfaceUUID)
-        let datafieldIDs = GarminDatafield.allCases.compactMap(\.datafieldUUID)
-        let senders = Set(watchfaceIDs + datafieldIDs + [appUUID, UUID()])
-
+    /// Every combination of the settings that pick the command app.
+    private var commandAppSettings: [GarminWatchSettings] {
+        var combinations: [GarminWatchSettings] = []
         for watchface in GarminWatchface.allCases {
             for isWatchfaceDataEnabled in [true, false] {
-                for commands in [true, false] {
-                    changeSettings {
-                        $0.watchface = watchface
-                        $0.isWatchfaceDataEnabled = isWatchfaceDataEnabled
-                        $0.isCommandControlEnabled = commands
+                for watchApp in GarminWatchApp.allCases {
+                    for isWatchAppEnabled in [true, false] {
+                        for commands in [true, false] {
+                            var settings = host.commandSettings
+                            settings.watchface = watchface
+                            settings.isWatchfaceDataEnabled = isWatchfaceDataEnabled
+                            settings.watchApp = watchApp
+                            settings.isWatchAppEnabled = isWatchAppEnabled
+                            settings.isCommandControlEnabled = commands
+                            combinations.append(settings)
+                        }
                     }
-                    let callsBefore = host.calls.count
-                    var accepted: [UUID] = []
-                    for sender in senders {
-                        let result = await processor.process(request(.carbs(10), app: sender))
-                        if result.acknowledged { accepted.append(sender) }
-                    }
-
-                    let commandApp = watchface == .complication && isWatchfaceDataEnabled ? complicationUUID : appUUID
-                    let expected: [UUID] = commands ? [commandApp] : []
-                    let combination = "\(watchface), watchface data \(isWatchfaceDataEnabled), commands \(commands)"
-                    #expect(accepted == expected, "\(combination)")
-                    #expect(host.calls.count - callsBefore == accepted.count, "\(combination)")
                 }
             }
         }
+        return combinations
+    }
+
+    @Test(
+        "Only ever one app may send commands, whatever the settings, none while commands are off, and never the other host's",
+        arguments: [GarminHost.trio, .loop, .unknown]
+    ) func onlyEverOneApp(hostApp: GarminHost) async {
+        let watchfaceIDs = GarminWatchface.allCases.compactMap(\.watchfaceUUID)
+        let datafieldIDs = GarminDatafield.allCases.compactMap(\.datafieldUUID)
+        let watchAppIDs = GarminWatchApp.allCases.compactMap(\.appUUID)
+        let senders = Set(watchfaceIDs + datafieldIDs + watchAppIDs + [appUUID, UUID()])
+        let processor = GarminCommandProcessor(
+            host: host,
+            authorization: GarminCommandAuthorization(hostApp: hostApp),
+            store: store,
+            now: { [clock] in clock.now }
+        )
+
+        for settings in commandAppSettings {
+            host.commandSettings = settings
+            let callsBefore = host.calls.count
+            var accepted: [UUID] = []
+            for sender in senders {
+                let result = await processor.process(request(.carbs(10), app: sender))
+                if result.acknowledged { accepted.append(sender) }
+            }
+
+            let watchAppFits = switch hostApp {
+            case .trio: settings.watchApp == .trioApp
+            case .loop: settings.watchApp == .loopApp
+            case .unknown: true
+            }
+            let commandApp: UUID = if settings.isWatchAppEnabled, watchAppFits {
+                settings.watchApp.appUUID!
+            } else if settings.watchface == .complication, settings.isWatchfaceDataEnabled {
+                complicationUUID
+            } else {
+                appUUID
+            }
+            let expected: [UUID] = settings.isCommandControlEnabled ? [commandApp] : []
+            #expect(accepted == expected, "\(hostApp), \(settings)")
+            #expect(host.calls.count - callsBefore == accepted.count, "\(hostApp), \(settings)")
+        }
+    }
+
+    @Test("Any change of command app revokes what is pending", arguments: [GarminHost.trio, .loop, .unknown])
+    func everyCommandAppChangeRevokes(hostApp: GarminHost) {
+        let authorization = GarminCommandAuthorization(hostApp: hostApp)
+        let combinations = commandAppSettings.filter(\.isCommandControlEnabled)
+        for old in combinations {
+            for new in combinations {
+                let epoch = authorization.current
+                authorization.settingsWillChange(from: old, to: new)
+                let isSameApp = authorization.commandApp(for: old) == authorization.commandApp(for: new)
+                #expect((authorization.current == epoch) == isSameApp)
+            }
+        }
+    }
+
+    @Test("Turning the watch app on or off while carbs wait adds nothing, even when it is changed back", arguments: [true, false], [true, false])
+    func carbsRevokedByWatchApp(isOnBefore: Bool, isChangedBack: Bool) async {
+        changeSettings {
+            $0.watchApp = $0.watchApp.fitting(GarminSmartwatchManager.host)
+            $0.isWatchAppEnabled = isOnBefore
+        }
+        let sender = isOnBefore ? host.commandSettings.watchApp.appUUID! : appUUID
+        host.maxCarbsGate = GarminTestGate()
+        let pending = Task { await processor.process(request(.carbs(40), app: sender)) }
+        await host.maxCarbsGate?.waitForArrivals()
+
+        changeSettings { $0.isWatchAppEnabled = !isOnBefore }
+        if isChangedBack { changeSettings { $0.isWatchAppEnabled = isOnBefore } }
+        host.maxCarbsGate?.open()
+
+        #expect(await pending.value == .failure("Command settings changed on the phone. Nothing was done."))
+        #expect(host.calls.isEmpty)
     }
 
     @Test(

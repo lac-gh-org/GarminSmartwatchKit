@@ -45,17 +45,27 @@ protocol GarminCommandProcessing {
 final class GarminCommandAuthorization: @unchecked Sendable {
     private let lock = NSLock()
     private var epoch: UInt64 = 0
+    private let hostApp: GarminHost
+
+    /// A parameter so a test can run as either host.
+    init(hostApp: GarminHost = GarminSmartwatchManager.host) {
+        self.hostApp = hostApp
+    }
 
     var current: UInt64 { lock.withLock { epoch } }
 
+    /// The only app that may send commands under `settings`; the manager and the processor both ask here.
+    func commandApp(for settings: GarminWatchSettings) -> GarminCommandApp {
+        GarminCommandApp(settings, host: hostApp)
+    }
+
     /// Call before `new` is stored. Turning commands off always revokes, even when they are
-    /// switched back on right after, and so does a change of command app or command watch; turning
-    /// them on never does.
+    /// switched back on right after, and so does a change of command app or command watch.
     func settingsWillChange(from old: GarminWatchSettings, to new: GarminWatchSettings) {
         let turnedOff = old.isCommandControlEnabled && !new.isCommandControlEnabled
         // With no command app or command watch before, nothing could be pending.
-        let oldCommandApp = GarminCommandApp(old)
-        let commandAppChanged = oldCommandApp != .none && oldCommandApp != GarminCommandApp(new)
+        let oldCommandApp = commandApp(for: old)
+        let commandAppChanged = oldCommandApp != .none && oldCommandApp != commandApp(for: new)
         let commandWatchChanged = old.commandWatchID != nil && old.commandWatchID != new.commandWatchID
         guard turnedOff || commandAppChanged || commandWatchChanged else { return }
         lock.withLock { epoch += 1 }
@@ -242,7 +252,7 @@ final class GarminCommandAuthorization: @unchecked Sendable {
             log("Garmin: \(name) rejected - watch commands disabled")
             return .failure(GarminCommandMessage.commandsDisabled)
         }
-        guard GarminCommandApp(settings).appUUID == request.appUUID else {
+        guard authorization.commandApp(for: settings).appUUID == request.appUUID else {
             log("Garmin: \(name) rejected - sent by an app that isn't the command app")
             return .failure(GarminCommandMessage.notCommandApp)
         }
