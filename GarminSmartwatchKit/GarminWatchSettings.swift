@@ -297,18 +297,21 @@ public enum GarminDatafield: String, CaseIterable, Identifiable, Codable, Hashab
     public var historySpacing: TimeInterval { 5 * 60 }
 }
 
-/// One of the chosen watch apps, as the plugin sends to it: the watchface or the
-/// datafield. What the plugin needs to know about an app it sends to is asked here,
-/// and each answer comes from the watchface's or datafield's own property.
+/// One of the watch apps the plugin sends to: the watchface, a datafield or
+/// Trio-WatchControls. What the plugin needs to know about an app it sends to is asked
+/// here, and each answer comes from the app's own property.
 public enum GarminChosenApp: Equatable, Sendable {
     case watchface(GarminWatchface)
     case datafield(GarminDatafield)
+    /// Only while it is the command app.
+    case watchControls
 
     /// What the app reads beyond the values every app shows.
     public var payloadContent: GarminPayloadContent {
         switch self {
         case let .watchface(watchface): return watchface.payloadContent
         case let .datafield(datafield): return datafield.payloadContent
+        case .watchControls: return GarminWatchControls.payloadContent
         }
     }
 
@@ -317,6 +320,7 @@ public enum GarminChosenApp: Equatable, Sendable {
         switch self {
         case let .watchface(watchface): return watchface.statusReply
         case let .datafield(datafield): return datafield.statusReply
+        case .watchControls: return GarminWatchControls.statusReply
         }
     }
 
@@ -325,6 +329,7 @@ public enum GarminChosenApp: Equatable, Sendable {
         switch self {
         case let .watchface(watchface): return watchface.historySpan
         case let .datafield(datafield): return datafield.historySpan
+        case .watchControls: return GarminWatchControls.historySpan
         }
     }
 
@@ -333,6 +338,7 @@ public enum GarminChosenApp: Equatable, Sendable {
         switch self {
         case let .watchface(watchface): return watchface.historySpacing
         case let .datafield(datafield): return datafield.historySpacing
+        case .watchControls: return 5 * 60
         }
     }
 
@@ -341,14 +347,16 @@ public enum GarminChosenApp: Equatable, Sendable {
         switch self {
         case let .watchface(watchface): return watchface.maxEntries
         case let .datafield(datafield): return datafield.maxEntries
+        case .watchControls: return nil
         }
     }
 
-    /// "watchface:Trio", as the device log names it.
+    /// "watchface:Trio" or "watch app:Trio-WatchControls", as the device log names it.
     var logName: String {
         switch self {
         case let .watchface(watchface): return "watchface:\(watchface.displayName)"
         case let .datafield(datafield): return "datafield:\(datafield.displayName)"
+        case .watchControls: return "watch app:\(GarminWatchControls.displayName)"
         }
     }
 }
@@ -359,6 +367,13 @@ public enum GarminChosenApp: Equatable, Sendable {
 public enum GarminWatchControls {
     public static let displayName = "Trio-WatchControls"
     public static let appUUID = UUID(uuidString: "d504737e-8315-48d4-b07e-4c421ffb6f54")
+
+    /// Its glance shows the Primary and Secondary Value and reads Glucose Colors.
+    public static let payloadContent: GarminPayloadContent = [.attributes, .colorScheme]
+    /// Just opened, it starts empty.
+    public static let statusReply: GarminStatusReply = .always
+    /// It shows the newest reading only.
+    public static let historySpan: TimeInterval = 0
 }
 
 /// The one watch app allowed to send commands; with both command apps installed, both
