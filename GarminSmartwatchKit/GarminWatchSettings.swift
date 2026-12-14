@@ -298,8 +298,7 @@ public enum GarminDatafield: String, CaseIterable, Identifiable, Codable, Hashab
 }
 
 /// One of the watch apps the plugin sends to: the watchface, a datafield or
-/// Trio-WatchControls. What the plugin needs to know about an app it sends to is asked
-/// here, and each answer comes from the app's own property.
+/// Trio-WatchControls. Each answer comes from the app's own property.
 public enum GarminChosenApp: Equatable, Sendable {
     case watchface(GarminWatchface)
     case datafield(GarminDatafield)
@@ -439,16 +438,14 @@ public struct GarminWatchSettings: Codable, Hashable, Sendable {
 
     public init() {}
 
-    /// Keeps the command watch one of `watches`. One that was removed is cleared, never replaced by
-    /// another, so commands can't move to a watch the user didn't pick: not even to the only one
-    /// left, as any app can open the URL that changes the watches.
+    /// Clears a command watch that was removed. No other takes over, not even the only one left:
+    /// any app can open the URL that changes the watches.
     mutating func clearCommandWatch(unlessIn watches: [UUID]) {
         guard let commandWatchID, !watches.contains(commandWatchID) else { return }
         self.commandWatchID = nil
     }
 
-    /// Settles the command watch after a change from `old`: turning commands on with a single watch
-    /// chosen picks that one. With several, the user does.
+    /// Turning commands on with a single watch chosen picks it; with several, the user does.
     mutating func settleCommandWatch(after old: GarminWatchSettings, watches: [UUID]) {
         clearCommandWatch(unlessIn: watches)
         guard commandWatchID == nil, isCommandControlEnabled, !old.isCommandControlEnabled, watches.count == 1 else { return }

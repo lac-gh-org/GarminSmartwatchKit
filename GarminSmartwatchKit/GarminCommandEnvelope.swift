@@ -144,12 +144,8 @@ enum GarminCommandEnvelope {
         ]
     }
 
-    /// Wakes a command app that another phone app told to stand down: until then it doesn't update
-    /// its glucose. It grants nothing.
-    ///
-    /// There is deliberately no way to build the opposite, `active: false`: it makes the app stop
-    /// updating glucose without clearing it, so an old reading would look current.
-    /// `commandsOffResponse` turns commands off instead.
+    /// Wakes a command app that another phone app told to stand down, which froze its glucose.
+    /// Never add `active: false`: an old reading would stay looking current. Use `commandsOffResponse`.
     static func wakeUpNotice(commandApp: GarminCommandApp) -> [String: Any] {
         [
             GarminMessageKey.protocolVersion: protocolVersion,
@@ -159,7 +155,7 @@ enum GarminCommandEnvelope {
         ]
     }
 
-    /// The preset list for an app that may not send commands: commands off and nothing to start.
+    /// The preset list for an app that may not send commands.
     static func commandsOffResponse() -> [String: Any] {
         presetsResponse(GarminWatchCommandPresets(overridePresets: [], tempTargetPresets: []))
     }

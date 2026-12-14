@@ -81,8 +81,8 @@ final class GarminCommandAuthorization: @unchecked Sendable {
     /// 30 seconds, as Loop allows its Apple Watch app for boluses and carbs, keeps a late or
     /// replayed command from executing long after it was confirmed.
     nonisolated static let maximumCommandAge: TimeInterval = 30
-    /// Clock skew tolerance for watches that run slightly ahead of the phone.
-    nonisolated static let maximumCommandLead: TimeInterval = 60
+    /// How far the watch's clock may be ahead of the phone's; 5 seconds, as dabear's Pebble plugin allows.
+    nonisolated static let maximumCommandLead: TimeInterval = 5
     /// Never 0, although no bolus is accepted: the watch apps step their bolus picker by it.
     private static let placeholderBolusIncrement: Decimal = 0.05
 
@@ -117,8 +117,7 @@ final class GarminCommandAuthorization: @unchecked Sendable {
             return .failure(GarminCommandMessage.bolusUnsupported)
         }
 
-        // Before the cache too, so a request from another watch can't use up the request ID the
-        // command watch sends.
+        // Before the cache too, so another watch can't use up the command watch's request ID.
         if let settings = host?.commandSettings, settings.isCommandControlEnabled,
            let rejection = watchRejection(for: request, settings: settings)
         {
@@ -214,9 +213,13 @@ final class GarminCommandAuthorization: @unchecked Sendable {
     /// admitted in.
     private func expiryRejection(for request: GarminWatchCommandRequest) -> GarminWatchCommandResult? {
         let age = now().timeIntervalSince(request.date)
-        guard age <= Self.maximumCommandAge, age >= -Self.maximumCommandLead else {
-            log("Garmin: \(request.command.name) timestamp outside the freshness window - rejected")
+        if age > Self.maximumCommandAge {
+            log(String(format: "Garmin: \(request.command.name) rejected - confirmed %.1f s ago", age))
             return .failure(GarminCommandMessage.expired)
+        }
+        if age < -Self.maximumCommandLead {
+            log(String(format: "Garmin: \(request.command.name) rejected - dated %.1f s ahead of the phone", -age))
+            return .failure(GarminCommandMessage.clockAhead)
         }
         return nil
     }
@@ -472,12 +475,13 @@ private enum GarminCommandMessage {
     // Shown on a small watch screen. Never amounts.
 
     static var interrupted: String {
-        LocalizedString("The app restarted while this request was running. Check carbs and pump history before repeating.", comment: "Garmin watch ack: the command may have run before the app restarted")
+        String(format: LocalizedString("%1$@ restarted while this request was running. Check carbs and pump history before repeating.", comment: "Garmin watch ack: the command may have run before the app restarted (1: app name)"), GarminSmartwatchManager.hostName)
     }
     static var inProgress: String { LocalizedString("Request is already in progress.", comment: "Garmin watch ack: duplicate of a running request") }
     static var requestIDReused: String { LocalizedString("This request was already used. Nothing was done.", comment: "Garmin watch ack: request ID reused for another command") }
     static var tooManyRequests: String { LocalizedString("Too many requests in progress. Try again.", comment: "Garmin watch ack: request cache full") }
-    static var expired: String { LocalizedString("Command expired. Nothing was done. Try again.", comment: "Garmin watch ack: command too old or dated ahead") }
+    static var expired: String { LocalizedString("Command expired. Nothing was done. Try again.", comment: "Garmin watch ack: command too old") }
+    static var clockAhead: String { LocalizedString("The watch's clock is ahead of the phone's. Nothing was done.", comment: "Garmin watch ack: command dated ahead of the phone") }
     static var settingsChanged: String { LocalizedString("Command settings changed on the phone. Nothing was done.", comment: "Garmin watch ack: a command switch changed while the command waited") }
     static var commandsDisabled: String { LocalizedString("Watch commands are off. Turn them on in the Garmin settings on the phone.", comment: "Garmin watch ack: commands switch off") }
     static var notCommandApp: String { LocalizedString("Commands are handled by another watch app.", comment: "Garmin watch ack: sent by an app that isn't the command app") }
@@ -497,7 +501,7 @@ private enum GarminCommandMessage {
     static var overrideStopped: String { LocalizedString("Override stopped.", comment: "Garmin watch ack: override stopped") }
     static var overrideStartFailed: String { LocalizedString("Couldn't start override.", comment: "Garmin watch ack: override start failed") }
     static var overrideStopFailed: String { LocalizedString("Couldn't stop override.", comment: "Garmin watch ack: override stop failed") }
-    static var tempTargetsUnavailable: String { LocalizedString("This app has no temp targets.", comment: "Garmin watch ack: host without temp targets (Loop)") }
+    static var tempTargetsUnavailable: String { String(format: LocalizedString("%1$@ has no temp targets.", comment: "Garmin watch ack: host without temp targets (1: app name)"), GarminSmartwatchManager.hostName) }
     static var tempTargetNotFound: String { LocalizedString("Temp target preset not found.", comment: "Garmin watch ack: no unique temp target preset with that name") }
     static var tempTargetStarted: String { LocalizedString("Temp target started.", comment: "Garmin watch ack: temp target started") }
     static var tempTargetStopped: String { LocalizedString("Temp target stopped.", comment: "Garmin watch ack: temp target stopped") }

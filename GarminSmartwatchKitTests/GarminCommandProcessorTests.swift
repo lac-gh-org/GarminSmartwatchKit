@@ -122,14 +122,16 @@ import Testing
 
     @Test(
         "Only commands within the freshness window run",
-        arguments: [(-61.0, false), (-60.0, true), (0.0, true), (30.0, true), (31.0, false)]
+        arguments: [(-6.0, false), (-5.0, true), (0.0, true), (30.0, true), (31.0, false)]
     ) func freshnessWindow(age: TimeInterval, accepted: Bool) async {
         let result = await processor.process(request(.carbs(10), age: age))
 
         #expect(result.acknowledged == accepted)
         #expect(host.calls.count == (accepted ? 1 : 0))
         if !accepted {
-            #expect(result.message == "Command expired. Nothing was done. Try again.")
+            #expect(result.message == (
+                age < 0 ? "The watch's clock is ahead of the phone's. Nothing was done." : "Command expired. Nothing was done. Try again."
+            ))
         }
     }
 
@@ -564,8 +566,8 @@ import Testing
     @Test("Temp target commands fail when the host has no temp targets") func noTempTargets() async {
         host.tempTargets = nil
 
-        #expect(await processor.process(request(.activateTempTarget(name: "Walk"))) == .failure("This app has no temp targets."))
-        #expect(await processor.process(request(.cancelTempTarget)) == .failure("This app has no temp targets."))
+        #expect(await processor.process(request(.activateTempTarget(name: "Walk"))) == .failure("\(GarminSmartwatchManager.hostName) has no temp targets."))
+        #expect(await processor.process(request(.cancelTempTarget)) == .failure("\(GarminSmartwatchManager.hostName) has no temp targets."))
         #expect(host.calls.isEmpty)
     }
 

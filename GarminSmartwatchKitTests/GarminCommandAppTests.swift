@@ -308,20 +308,134 @@ import Testing
         #expect(host.calls.count == 1)
     }
 
-    @Test("A message from a watch app still does nothing: commands aren't connected")
-    func notConnected() async {
-        await start()
-        let before = spy.sent.count
-        let command: [String: Any] = [
-            "v": 1, "req": "command", "requestId": "3f2b8c1e-4a5d-4e6f-9a7b-1c2d3e4f5a6b",
-            "date": NSNumber(value: UInt64(Date().timeIntervalSince1970 * 1000)),
-            "command": "carbs", "payload": ["carbs": 10]
+    // MARK: - Messages from the watch
+
+    private func command(_ name: String = "carbs", _ payload: [String: Any] = ["carbs": 10], age: TimeInterval = 0) -> [String: Any] {
+        [
+            "v": 1, "req": "command", "requestId": UUID().uuidString.lowercased(),
+            "date": NSNumber(value: UInt64((Date().timeIntervalSince1970 - age) * 1000)),
+            "command": name, "payload": payload
         ]
-        manager.receivedMessage(command, from: IQApp(uuid: watchControlsUUID, store: UUID(), device: deviceA)!)
-        await settle()
+    }
+
+    private func receive(_ message: Any, from appUUID: UUID, on device: IQDevice) async {
+        manager.receivedMessage(message, from: IQApp(uuid: appUUID, store: UUID(), device: device)!)
+        await settle(0.3)
+    }
+
+    private struct Ack: Equatable {
+        let appUUID: UUID
+        let deviceUUID: UUID
+        let requestID: String?
+        let isAcknowledged: Bool?
+    }
+
+    private var acks: [Ack] {
+        spy.sent.compactMap {
+            guard let message = $0.message as? [String: Any], message["req"] as? String == "ack" else { return nil }
+            return Ack(
+                appUUID: $0.appUUID,
+                deviceUUID: $0.deviceUUID,
+                requestID: message["requestId"] as? String,
+                isAcknowledged: message["acknowledged"] as? Bool
+            )
+        }
+    }
+
+    @Test("A command from the command app on the command watch runs once and is answered there, also when it is sent again")
+    func commandRuns() async {
+        await start()
+        let message = command()
+        let ack = Ack(
+            appUUID: watchControlsUUID, deviceUUID: deviceA.uuid, requestID: message["requestId"] as? String, isAcknowledged: true
+        )
+
+        await receive(message, from: watchControlsUUID, on: deviceA)
+        #expect(host.calls.count == 1)
+        #expect(acks == [ack])
+
+        await receive(message, from: watchControlsUUID, on: deviceA)
+        #expect(host.calls.count == 1)
+        #expect(acks == [ack, ack])
+    }
+
+    @Test("A command from another watch, another app, or one that is too old is refused and answered")
+    func commandRefused() async {
+        await start()
+        await receive(command(), from: watchControlsUUID, on: deviceB)
+        await receive(command(), from: complicationUUID, on: deviceA)
+        await receive(command(age: GarminCommandProcessor.maximumCommandAge + 5), from: watchControlsUUID, on: deviceA)
+        await receive(command("bolus", ["bolus": 1]), from: watchControlsUUID, on: deviceA)
 
         #expect(host.calls.isEmpty)
-        #expect(spy.sent.count == before)
+        #expect(acks.map(\.isAcknowledged) == [false, false, false, false])
+        #expect(acks.map(\.deviceUUID) == [deviceB.uuid, deviceA.uuid, deviceA.uuid, deviceA.uuid])
+    }
+
+    @Test("No command runs while commands are off or no command watch is picked", arguments: [GarminWatchface.trio, .complication])
+    func commandWhileOff(watchface: GarminWatchface) async {
+        await start(watchface, commands: false)
+        for appUUID in [watchControlsUUID, complicationUUID] {
+            await receive(command(), from: appUUID, on: deviceA)
+        }
+        change { $0.commandWatchID = nil }
+        change { $0.isCommandControlEnabled = true }
+        for appUUID in [watchControlsUUID, complicationUUID] {
+            await receive(command(), from: appUUID, on: deviceA)
+        }
+        #expect(host.calls.isEmpty)
+        #expect(acks.map(\.isAcknowledged) == [false, false, false, false])
+    }
+
+    @Test("A watch that isn't chosen gets no answer, nor does anything after the plugin is deleted")
+    func commandIgnored() async {
+        await start()
+        let stranger = IQDevice(id: UUID(), modelName: "fenix 8", friendlyName: "Stranger")!
+        await receive(command(), from: watchControlsUUID, on: stranger)
+        await manager.delete()
+        await receive(command(), from: watchControlsUUID, on: deviceA)
+        #expect(host.calls.isEmpty)
+        #expect(acks.isEmpty)
+    }
+
+    @Test("Stopping an override from the watch reaches the host, and the command app gets the new preset list")
+    func presetCommand() async {
+        await start()
+        let before = allPresetSends
+        await receive(command("cancelOverride", [:]), from: watchControlsUUID, on: deviceA)
+        #expect(host.calls == [.override(nil)])
+        #expect(acks.map(\.isAcknowledged) == [true])
+        #expect(allPresetSends == before + 1)
+        #expect(presetSends(to: watchControlsUUID).last == deviceA.uuid)
+    }
+
+    @Test("A preset request is answered with the list only to the command app on the command watch; on another watch commands are off")
+    func presetRequest() async {
+        await start()
+        let before = allPresetSends
+        let request: [String: Any] = ["v": 1, "req": "presets"]
+
+        await receive(request, from: watchControlsUUID, on: deviceA)
+        #expect(allPresetSends == before + 1)
+        #expect(allOffSends == 0)
+
+        await receive(request, from: watchControlsUUID, on: deviceB)
+        #expect(allPresetSends == before + 1)
+        #expect(offSends(to: watchControlsUUID) == [deviceB.uuid])
+        #expect(manager.toldCommandsOn.count == 1)
+
+        let sent = spy.sent.count
+        await receive(request, from: GarminWatchface.trio.watchfaceUUID!, on: deviceA)
+        #expect(spy.sent.count == sent, "Not a command app")
+    }
+
+    @Test("With commands off, a command app that asks for presets is told so")
+    func presetRequestWhileOff() async {
+        await start(.complication, commands: false)
+        await receive(["v": 1, "req": "presets"] as [String: Any], from: complicationUUID, on: deviceA)
+        #expect(offSends(to: complicationUUID) == [deviceA.uuid])
+        #expect(allPresetSends == 0)
+        #expect(manager.toldCommandsOn.isEmpty)
     }
 
     // MARK: - Revoking

@@ -57,6 +57,35 @@ final class GarminSettingsModel: ObservableObject {
     }
 }
 
+/// The info button's sheet in the commands section.
+private struct GarminCommandsHelpView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            Section {
+                Text(LocalizedString("Off by default. The watch can log carbs and start or stop presets. It can never give a bolus.", comment: "Garmin commands help: what it can do"))
+            }
+            Section(LocalizedString("One app", comment: "Garmin commands help: heading")) {
+                Text(LocalizedString("Complication sends the commands while it is the watchface and Send to Watchface is on. Otherwise Trio-WatchControls does.", comment: "Garmin commands help: the command app"))
+            }
+            Section(LocalizedString("One watch", comment: "Garmin commands help: heading")) {
+                Text(LocalizedString("Only the Command Watch can send commands. Your other watches still get glucose. If you remove the Command Watch, commands stop until you pick another.", comment: "Garmin commands help: the command watch"))
+            }
+            Section(LocalizedString("Limits", comment: "Garmin commands help: heading")) {
+                Text(String(format: LocalizedString("A command must reach the phone within %1$d seconds of being confirmed on the watch. %2$@'s own limits still apply, such as the maximum carb entry.", comment: "Garmin commands help: limits (1: seconds, 2: app name)"), Int(GarminSmartwatchManager.maximumCommandAge), GarminSmartwatchManager.hostName))
+            }
+        }
+        .navigationTitle(LocalizedString("Watch Commands", comment: "Garmin commands help: title"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button(LocalizedString("Done", comment: "Garmin commands help: close")) { dismiss() }
+            }
+        }
+    }
+}
+
 struct GarminSettingsView: View {
     @ObservedObject var model: GarminSettingsModel
     /// The host's (`SmartwatchManagerUI`): closes the settings.
@@ -69,7 +98,7 @@ struct GarminSettingsView: View {
     var body: some View {
         List {
             Section {
-                Text(LocalizedString("Experimental. The chosen Garmin watch apps show glucose, loop status and therapy values. Nothing is sent from the watch.", comment: "Garmin settings: what the plugin does"))
+                Text(LocalizedString("Experimental. The chosen Garmin watch apps show glucose, loop status and therapy values. The watch can send commands only if you turn them on below.", comment: "Garmin settings: what the plugin does"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -87,6 +116,7 @@ struct GarminSettingsView: View {
             devicesSection
             watchAppSection
             datafieldsSection
+            commandsSection
             // Only what the chosen watchface and datafields read.
             if !content.isDisjoint(with: [.attributes, .colorScheme]) {
                 displaySection
@@ -211,6 +241,40 @@ struct GarminSettingsView: View {
         }
     }
 
+    private var commandsSection: some View {
+        Section {
+            Toggle(LocalizedString("Enable Watch Commands", comment: "Garmin settings: commands toggle"), isOn: $model.settings.isCommandControlEnabled)
+            SettingDescription(text: Text(LocalizedString("Log carbs and start or stop presets from one Garmin watch.", comment: "Garmin settings: commands description"))) {
+                GarminCommandsHelpView()
+            }
+            if model.settings.isCommandControlEnabled, model.devices.isEmpty {
+                Text(LocalizedString("Add a Garmin watch above to use commands.", comment: "Garmin settings: commands on without a watch"))
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            } else if model.settings.isCommandControlEnabled {
+                LabeledContent(
+                    LocalizedString("Watch App", comment: "Garmin settings: the one watch app that may send commands"),
+                    value: GarminCommandApp(model.settings).displayName
+                )
+                Picker(LocalizedString("Command Watch", comment: "Garmin settings: the one watch that may send commands"), selection: $model.settings.commandWatchID) {
+                    Text(LocalizedString("None", comment: "Garmin settings: no command watch")).tag(UUID?.none)
+                    ForEach(model.devices, id: \.uuid) { device in
+                        Text(device.friendlyName ?? device.modelName ?? "").tag(device.uuid as UUID?)
+                    }
+                }
+                if model.settings.commandWatchID == nil {
+                    Text(LocalizedString("No watch can send commands until you pick one.", comment: "Garmin settings: no command watch picked"))
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+            }
+        } header: {
+            Text(LocalizedString("Commands", comment: "Garmin settings: commands section"))
+        } footer: {
+            Text(LocalizedString("Only turn this on if you keep your watch locked and with you.", comment: "Garmin settings: commands warning")).bold()
+        }
+    }
+
     /// What the chosen watchface and datafields read. The watchface counts even while
     /// Send to Watchface is off, so the settings don't vanish during a switch.
     private var content: GarminPayloadContent { model.settings.payloadContent }
@@ -243,7 +307,7 @@ struct GarminSettingsView: View {
         }
     }
 
-    /// The chosen watchface and datafields that show the Primary and Secondary Value.
+    /// The chosen watchface and datafields, and the command app, that show the Primary and Secondary Value.
     private var attributeApps: [String] {
         var apps: [String] = []
         let watchface = model.settings.watchface
@@ -252,6 +316,9 @@ struct GarminSettingsView: View {
         }
         for datafield in model.settings.datafields where datafield.payloadContent.contains(.attributes) {
             apps.append(String(format: LocalizedString("%@ (datafield)", comment: "Garmin settings: a datafield in the display footer"), datafield.displayName))
+        }
+        if GarminCommandApp(model.settings) == .watchControls {
+            apps.append(GarminWatchControls.displayName)
         }
         return apps
     }

@@ -17,8 +17,7 @@ final class SpyConnectIQClient: GarminConnectIQClient, @unchecked Sendable {
 
     /// Everything but the wake-up notices.
     private(set) var sent: [Sent] = []
-    /// The wake-up notices to command apps, apart so they don't count as state; answered at once
-    /// with `noticeResult`.
+    /// Apart, so they don't count as state; answered at once with `noticeResult`.
     private(set) var notices: [Sent] = []
     var noticeResult: IQSendMessageResult = .success
     private(set) var registeredDevices: [UUID] = []
