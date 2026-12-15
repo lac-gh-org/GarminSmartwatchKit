@@ -57,9 +57,6 @@ public final class GarminSmartwatchManager: NSObject {
             ?? LocalizedString("The app", comment: "Stands in for the app's name when it has none")
     }
 
-    /// How old a watch command may be, for the settings text.
-    public static var maximumCommandAge: TimeInterval { GarminCommandProcessor.maximumCommandAge }
-
     /// Connect IQ is set up once per launch, though the plugin may be added more than once.
     private static var isConnectIQInitialized = false
 
