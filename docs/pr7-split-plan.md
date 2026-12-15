@@ -40,8 +40,9 @@ main thread, forecast format per watch app, and the SwiftUI settings (546e8fc).
    - LoopGraph under both IDs (from 8189071).
 3. **Command protocol, not wired in** (merged, #13): envelope, router, request
    cache, command store, with their tests. No behaviour change.
-4. **Non-insulin commands**, in two PRs (4a and 4b, see below), behind *Enable
-   Watch Commands* (off by default). Covers:
+4. **Carbs, overrides and temp targets**, in two PRs (4a and 4b, see below), behind
+   *Enable Watch Commands* (off by default). Main takes no command from a watch before
+   secure pairing (4c) is in. Covers:
    - carbs, overrides, temp targets and presets;
    - one command app with ownerMode notices (9383437);
    - stand-down when the plugin is deleted (f26d7cf);
@@ -91,19 +92,19 @@ Split in two, so main never has a switch that does nothing:
 
 ### Rules for both
 
-- **Only ever one app may send commands (the user, 2026-12-13).** The phone decides it,
+- **Only ever one app may send commands (decided 2026-12-13).** The phone decides it,
   not the watch: `GarminCommandApp(settings)` is one value, and every command's app ID
   must equal that app's, checked on arrival and again right before anything is done. A
   change of command app also revokes what is still pending. Keep it one value: never a
   list of allowed apps, never an exception for one. `appUUIDs` only says who may be told
   to stand down; it never grants anything.
-- **And only from one watch (the user, 2026-12-13).** Several watches can be chosen for
+- **And only from one watch (decided 2026-12-13).** Several watches can be chosen for
   data, but commands come from one of them. Built in 4b, where the watches are connected;
   nothing in 4a changes for it.
 - Bolus and meal bolus are refused, with nothing logged: "Boluses from the watch
   aren't supported. No bolus was delivered." #7's text points at a switch that
   doesn't exist yet. Nothing from #7's bolus path comes along.
-- **Request window: 30 s for every command (confirmed by the user, 2026-12-12).**
+- **Request window: 30 s for every command (confirmed 2026-12-12).**
   #7 and Tai use 2 minutes. Loop's Apple Watch app uses 30 s for
   boluses and carbs (`WatchDataManager.addCarbEntryAndBolusFromWatchMessage`) and
   checks no age for presets. ps2 raised it for boluses, "not blocking". mountrcg
@@ -180,13 +181,14 @@ to dabear's main has dabear and ps2 as reviewers. Nothing to test on a watch.
 ### 4b: turning it on
 
 **Written and pushed** (2026-12-14, `watch-commands` 93df8a9). Kit tests passed on a6d8560,
-which has all the code. Not tried on a watch yet; the PR waits for that. Its merge into
-`trio-app` conflicts in the manager, the settings and the settings view.
+which has all the code. Not tried on a watch yet; the PR waits for that and for secure
+pairing (below). Its merge into `trio-app` conflicts in the manager, the settings and the
+settings view.
 
 Started from 4a's branch (9e036d3), which is now in main unchanged, so the PR shows only
 4b's commits. Fixes to 4a's code go here too.
 
-Built for Loop and Trio alike (the user, 2026-12-13), and tested with both. The kit's own
+Built for Loop and Trio alike (decided 2026-12-13), and tested with both. The kit's own
 text never names one host while running in the other.
 
 Main's manager changed in part 2, so #7's manager code has to be fitted in by hand, not
@@ -201,7 +203,7 @@ copied.
   `commandAppNotice` and its three envelope tests, all left out of part 3.
 - Stand-down when the command app changes or the plugin is deleted (f26d7cf), presets
   only for the command app (8d84421), only state while commands are off (f39ac2a).
-- **Commands off must not stop glucose (the user, 2026-12-13).** In mountrcg's two apps
+- **Commands off must not stop glucose (decided 2026-12-13).** In mountrcg's two apps
   `active: false` also stops them publishing glucose without blanking it, so an old reading
   stays looking current (from their code, not tried on a watch). So the phone never sends
   it: an app that may not send commands gets the preset list with `isCommandControlEnabled`
@@ -232,6 +234,36 @@ Test on the fenix 9 Pro with Trio: carbs, override and temp target start and sto
 same request twice, commands off, the wrong app, the 30 s window and the watch's clock.
 With Loop too, once `LoopWorkspaceGarminTest` has the newer LoopKit, Loop and
 LupedSmartwatchKit that `TrioGarminTest` got on 2026-12-12.
+
+### 4c: secure pairing, required for every command (2026-12-14)
+
+The phone has to know who it is talking to, and that belongs in pairing. Carbs and overrides
+need it too, as they can also lead to extra insulin.
+
+- **Today:** only the watch's ID and the watch app's ID are checked, and neither is secret.
+  No Garmin statement found on whether the Bluetooth link is encrypted. Even if it is, it
+  doesn't prove which app is talking.
+- **Direction, to be designed first** (`secure-pairing-design.md`): watch and phone agree
+  on a key once, the first time commands are turned on. The watch shows a 6-digit code and
+  the user types it into the phone (decided 2026-12-14; no camera, which would need a
+  typed code as a backup anyway). Every command is signed. No key is sent over the link,
+  unlike dabear's Pebble plugin, whose link is encrypted. Unsigned commands are refused;
+  there is no switch to allow them.
+- **Pair once:** no pairing again, except after a reinstall or when a key
+  may have leaked. Turning commands off keeps the pairing. Being paired never allows a
+  command by itself.
+- **Signed glucose** for paired apps, so the watch knows it comes from Loop or Trio
+  (useful, not a requirement). Its own PR later; commands don't wait for it. From then on pairing is also
+  offered when the watch app is set up, and can be skipped (decided 2026-12-14). One
+  pairing covers both, and glucose always works without it.
+- It adds to the rule of one app on one watch, and replaces none of the checks.
+- **Design before code**, shown to ps2 and dabear. Whether it goes into 4b's PR or one of
+  its own is dabear's call, but main never accepts an unsigned command.
+- mountrcg's two apps can't send commands until they support it, so tell him early. Until
+  then Trio App and Loop App are the only ones that can: the PR that adds them, display
+  only, can go to dabear before 4b.
+- The test on a watch goes ahead without it. Commands off again afterwards,
+  and no release with commands before this is in.
 
 ### Neutral wording in Complication and WatchControls (decided 2026-12-13)
 
@@ -280,12 +312,12 @@ the connection are the same for every command app.
   c533694), simulator only; into `main` once the test on the fenix goes well.
 - **Opening the commands (decided 2026-12-12)**: one standard Garmin menu, not a screen
   of its own to scroll to. START opens it on every watch.
-  - Garmin's own marks, no "+" of ours (the user, 2026-12-13): the tab at the right edge on
+  - Garmin's own marks, no "+" of ours (decided 2026-12-13): the tab at the right edge on
     Venu 4, Venu X1 and vivoactive 6 (`View.setActionMenuIndicator`), the mark beside START
     on all others.
   - Neither shows until commands work, and then only while they are on, so the phone has
     to tell the watch (see `active` and `owner` in 4b).
-- **Confirming (the user, 2026-12-13):** never by holding a button, as the watch's own
+- **Confirming (decided 2026-12-13):** never by holding a button, as the watch's own
   shortcuts use that and an app can't turn them off.
   - Five-button watches: a Garmin menu with the action itself ("Log 45 g", "Start
     Exercise"), selected at first, and "Cancel" below it. The action opens the
@@ -323,9 +355,9 @@ the phone already sends what it needs. The mockup's details gave way to these:
   time that fits that as unknown.
 - **Screen 2, the graph:** the glucose row over a taller graph, and time in range along the
   bottom with its percentage above it. No IOB, COB or basal. The 180 and 70 beside the graph
-  go (the user, 2026-12-13: they take too much space); its lines stay and the graph gets
+  go (decided 2026-12-13: they take too much space); its lines stay and the graph gets
   the room.
-- **Under IOB and COB, basal again** (the user, 2026-12-13): one small line, as Trio's
+- **Under IOB and COB, basal again** (decided 2026-12-13): one small line, as Trio's
   phone shows the rate and button-first watches leave that spot empty. While an override or
   temp target runs, its name is there instead, purple or green as in Trio. The same on every
   watch. Left out where it would crowd the smallest screens. No basal on the graph screen.
@@ -338,7 +370,7 @@ the phone already sends what it needs. The mockup's details gave way to these:
 Still to check: on the watch, that the loop ring doesn't flicker yellow between loops; in
 the simulator, both glances with the new limits.
 
-**What is running, display only** (the user, 2026-12-13; doesn't wait for 4b): the phone sends
+**What is running, display only** (decided 2026-12-13; doesn't wait for 4b): the phone sends
 the running override, temp target or Loop preset in the status message, so it shows with
 commands off too, and on every watch. It gives the watch nothing to act with.
 
@@ -369,7 +401,7 @@ one screen it was too crowded.
   get. Loop also greys it on a device issue, which the kit isn't told.
 - **Predicted glucose** ("→ 105"), from `eventualBG`, already sent. If the arrow reads as
   a trend on the watch: "Eventually 105".
-- **The running preset** under IOB and COB (the user, 2026-12-13), display only, as the
+- **The running preset** under IOB and COB (decided 2026-12-13), display only, as the
   names in Trio App.
 - **Screen 2, the graph:** as Trio App's, in Loop's look as now (dots, dashed forecast,
   target band), without 180 and 70 beside it. No circle, IOB or COB. Perhaps 1 h back and 1 h
@@ -380,6 +412,7 @@ one screen it was too crowded.
 
 ## Part 5 prerequisites (ps2's review, 2026-12-06)
 
+- Secure pairing (4c) in, with boluses signed like every other command.
 - LoopKit #684 (`recommendBolusForCarbs`) and #707 (`RemoteRequest`) merged
   first.
 - **The host's recommendation is shown before the user confirms.** This is ps2's
@@ -390,7 +423,7 @@ one screen it was too crowded.
 - The recent-glucose check (15 min) leaves out manual and display-only readings
   (#7's `GarminSmartwatchManager+BolusChecks.swift`).
 - **The request window is 30 s, as in Loop's Apple Watch app** (#7 has 2 min in
-  `GarminCommandProcessor.swift`). The user decided this on 2026-12-08. Check on
+  `GarminCommandProcessor.swift`). Decided on 2026-12-08. Check on
   a watch that Garmin delivery fits.
 - Phone boluses also start the 6-minute hold. Use the host's dose history or
   IOB, not only the watch's own boluses.
@@ -403,7 +436,5 @@ The rest of #7's bolus part comes along as is:
 
 ## Later
 
-- Bolus signing, as in the Pebble plugin: a per-session key and an HMAC over the
-  amount and confirm time.
 - Tai PR #50's link re-registration after repeated DeviceNotAvailable or
   MaxRetries, with backoff and foreground only, as its own kit PR.
