@@ -239,9 +239,6 @@ struct GarminSettingsView: View {
     private var commandsSection: some View {
         Section {
             Toggle(LocalizedString("Enable Watch Commands", comment: "Garmin settings: commands toggle"), isOn: $model.settings.isCommandControlEnabled)
-            SettingDescription(text: Text(LocalizedString("Log carbs and start or stop presets from one Garmin watch.", comment: "Garmin settings: commands description"))) {
-                GarminCommandsHelpView()
-            }
             if model.settings.isCommandControlEnabled, model.devices.isEmpty {
                 Text(LocalizedString("Add a Garmin watch above to use commands.", comment: "Garmin settings: commands on without a watch"))
                     .font(.footnote)
@@ -265,6 +262,9 @@ struct GarminSettingsView: View {
                     LocalizedString("Command App", comment: "Garmin settings: the one watch app that may send commands"),
                     value: GarminCommandApp(model.settings).displayName
                 )
+            }
+            SettingDescription(text: Text(LocalizedString("Log carbs and start or stop presets from one Garmin watch.", comment: "Garmin settings: commands description"))) {
+                GarminCommandsHelpView()
             }
         } header: {
             Text(LocalizedString("Commands", comment: "Garmin settings: commands section"))
