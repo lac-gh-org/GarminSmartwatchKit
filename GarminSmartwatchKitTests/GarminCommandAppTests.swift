@@ -5,6 +5,15 @@ import Testing
 
 @testable import GarminSmartwatchKit
 
+/// Waits for what the manager sends from its tasks; a busy test runner can take seconds.
+/// The `#expect` after it reports a timeout.
+@MainActor private func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) async {
+    let deadline = Date().addingTimeInterval(timeout)
+    while !condition(), Date() < deadline {
+        try? await Task.sleep(nanoseconds: 10_000_000)
+    }
+}
+
 @Suite("Garmin command app") struct GarminCommandAppTests {
     private func settings(_ watchface: GarminWatchface, commands: Bool, isWatchfaceDataEnabled: Bool = true) -> GarminWatchSettings {
         var settings = GarminWatchSettings()
@@ -168,6 +177,9 @@ import Testing
             $0.isCommandControlEnabled = commands
             $0.commandWatchID = deviceA.uuid
         }
+        if commands, let appUUID = GarminCommandApp(manager.settings).appUUID {
+            await waitUntil { !presetSends(to: appUUID).isEmpty }
+        }
         await settle()
     }
 
@@ -318,9 +330,12 @@ import Testing
         ]
     }
 
-    private func receive(_ message: Any, from appUUID: UUID, on device: IQDevice) async {
+    /// Waits for the answer, or only briefly when none is expected.
+    private func receive(_ message: Any, from appUUID: UUID, on device: IQDevice, isAnswered: Bool = true) async {
+        let sent = spy.sent.count
         manager.receivedMessage(message, from: IQApp(uuid: appUUID, store: UUID(), device: device)!)
-        await settle(0.3)
+        if isAnswered { await waitUntil { spy.sent.count > sent } }
+        await settle()
     }
 
     private struct Ack: Equatable {
@@ -391,9 +406,9 @@ import Testing
     func commandIgnored() async {
         await start()
         let stranger = IQDevice(id: UUID(), modelName: "fenix 8", friendlyName: "Stranger")!
-        await receive(command(), from: watchControlsUUID, on: stranger)
+        await receive(command(), from: watchControlsUUID, on: stranger, isAnswered: false)
         await manager.delete()
-        await receive(command(), from: watchControlsUUID, on: deviceA)
+        await receive(command(), from: watchControlsUUID, on: deviceA, isAnswered: false)
         #expect(host.calls.isEmpty)
         #expect(acks.isEmpty)
     }
@@ -403,6 +418,7 @@ import Testing
         await start()
         let before = allPresetSends
         await receive(command("cancelOverride", [:]), from: watchControlsUUID, on: deviceA)
+        await waitUntil { allPresetSends == before + 1 }
         #expect(host.calls == [.override(nil)])
         #expect(acks.map(\.isAcknowledged) == [true])
         #expect(allPresetSends == before + 1)
@@ -425,7 +441,7 @@ import Testing
         #expect(manager.toldCommandsOn.count == 1)
 
         let sent = spy.sent.count
-        await receive(request, from: GarminWatchface.trio.watchfaceUUID!, on: deviceA)
+        await receive(request, from: GarminWatchface.trio.watchfaceUUID!, on: deviceA, isAnswered: false)
         #expect(spy.sent.count == sent, "Not a command app")
     }
 
@@ -491,12 +507,12 @@ import Testing
 
         let before = allPresetSends
         manager.hostDataDidChange(.presets)
-        await settle()
+        await waitUntil { allPresetSends == before + 1 }
         #expect(allPresetSends == before + 1)
         #expect(presetSends(to: commandApp).last == deviceA.uuid)
 
         change { $0.commandWatchID = deviceB.uuid }
-        await settle()
+        await waitUntil { presetSends(to: commandApp).last == deviceB.uuid }
         #expect(presetSends(to: commandApp).last == deviceB.uuid, "The new command watch gets them")
     }
 
@@ -542,7 +558,7 @@ import Testing
         #expect(manager.owedDeliveries[key]?.presets == true)
 
         manager.deviceCharacteristicsDiscovered(deviceA)
-        await settle()
+        await waitUntil { allPresetSends == before + 1 }
         #expect(allPresetSends == before + 1)
         #expect(manager.owedDeliveries[key] == nil)
         manager.deviceCharacteristicsDiscovered(deviceA)
@@ -558,7 +574,7 @@ import Testing
         let before = allPresetSends
 
         manager.pushPresets(triggeredBy: "Test")
-        await settle()
+        await waitUntil { allPresetSends == before + 1 }
         #expect(allPresetSends == before + 1)
         change { $0.isCommandControlEnabled = false }
         await settle(0.9)
@@ -597,12 +613,12 @@ import Testing
     func offWhenMoved() async {
         await start()
         change { $0.watchface = .complication }
-        await settle()
+        await waitUntil { presetSends(to: complicationUUID) == [deviceA.uuid] }
         #expect(offSends(to: watchControlsUUID) == [deviceA.uuid])
         #expect(presetSends(to: complicationUUID) == [deviceA.uuid])
 
         change { $0.commandWatchID = deviceB.uuid }
-        await settle()
+        await waitUntil { presetSends(to: complicationUUID).last == deviceB.uuid }
         #expect(offSends(to: complicationUUID) == [deviceA.uuid])
         #expect(presetSends(to: complicationUUID).last == deviceB.uuid)
         #expect(allOffSends == 2)
