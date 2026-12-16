@@ -252,7 +252,11 @@ final class GarminCommandAuthorization: @unchecked Sendable {
             log("Garmin: \(name) rejected - watch commands disabled")
             return .failure(GarminCommandMessage.commandsDisabled)
         }
-        guard authorization.commandApp(for: settings).appUUID == request.appUUID else {
+        guard let commandAppUUID = authorization.commandApp(for: settings).appUUID else {
+            log("Garmin: \(name) rejected - no watch app chosen")
+            return .failure(GarminCommandMessage.noCommandApp)
+        }
+        guard commandAppUUID == request.appUUID else {
             log("Garmin: \(name) rejected - sent by an app that isn't the command app")
             return .failure(GarminCommandMessage.notCommandApp)
         }
@@ -496,6 +500,7 @@ private enum GarminCommandMessage {
     static var commandsDisabled: String { LocalizedString("Watch commands are off. Turn them on in the Garmin settings on the phone.", comment: "Garmin watch ack: commands switch off") }
     static var notCommandApp: String { LocalizedString("Commands are handled by another watch app.", comment: "Garmin watch ack: sent by an app that isn't the command app") }
     static var notCommandWatch: String { LocalizedString("Commands are handled by another watch.", comment: "Garmin watch ack: sent by a watch that isn't the command watch") }
+    static var noCommandApp: String { LocalizedString("No watch app is chosen for commands. Choose one in the Garmin settings on the phone.", comment: "Garmin watch ack: Watch App is None") }
     static var noCommandWatch: String { LocalizedString("No watch is picked for commands. Pick one in the Garmin settings on the phone.", comment: "Garmin watch ack: several watches and none picked to send commands") }
     static var notAllowed: String { LocalizedString("Not allowed from the watch. Nothing was done.", comment: "Garmin watch ack: the host refused the action") }
 

@@ -822,13 +822,14 @@ import Testing
         }
         #expect(GarminWatchApp.trioApp.payloadContent == [.colorScheme, .forecast, .timeInRange, .running])
         #expect(GarminWatchApp.loopApp.payloadContent == [.forecast, .timeInRange, .running], "It draws only Loop's colors")
+        #expect(GarminWatchApp.complication.payloadContent == [.attributes, .colorScheme])
+        #expect(GarminWatchApp.watchControls.payloadContent == [.attributes, .colorScheme])
         #expect(GarminDatafield.trio.payloadContent == .attributes)
         #expect(GarminDatafield.swissalpine.payloadContent == .attributes)
         #expect(GarminDatafield.loopgraph.payloadContent == .forecast)
         #expect(GarminDatafield.none.payloadContent.isEmpty)
 
         var settings = GarminWatchSettings()
-        settings.watchface = .complication
         settings.datafields = []
         #expect(settings.payloadContent == [.attributes, .colorScheme])
         // Send to Watchface off only while switching: the watchface still counts.
@@ -849,12 +850,23 @@ import Testing
         #expect(GarminWatchApp.loopApp.appUUID == UUID(uuidString: "9004da04-2458-4440-820d-cb3b073160a0"))
         #expect(GarminWatchApp.trioApp.displayName == "Trio App")
         #expect(GarminWatchApp.loopApp.displayName == "Loop App")
-        for app in GarminWatchApp.allCases {
-            #expect(app.statusReply == .always, "It starts empty when opened")
+        for app in [GarminWatchApp.trioApp, .loopApp] {
             #expect(app.historySpan == 4 * 60 * 60)
             #expect(app.maxEntries == nil)
+        }
+        for app in GarminWatchApp.allCases {
+            #expect(app.statusReply == .always, "It starts empty when opened")
             #expect(app.historySpacing == 5 * 60)
         }
+    }
+
+    @Test("Complication and Trio-WatchControls keep their app IDs and what they get") func otherWatchApps() {
+        #expect(GarminWatchApp.complication.appUUID == UUID(uuidString: "0986fd19-604b-4bcb-a931-6f8621738682"))
+        #expect(GarminWatchApp.watchControls.appUUID == UUID(uuidString: "d504737e-8315-48d4-b07e-4c421ffb6f54"))
+        #expect(GarminWatchApp.complication.historySpan == 2 * 60 * 60)
+        #expect(GarminWatchApp.complication.maxEntries == 24)
+        #expect(GarminWatchApp.watchControls.historySpan == 0, "It shows the newest reading only")
+        #expect(GarminWatchApp.watchControls.maxEntries == nil)
     }
 
     @Test("The host is told by its name, whatever the case; neither, both or no name is unknown", arguments: [
@@ -866,11 +878,11 @@ import Testing
         #expect(GarminHost(name: name) == expected)
     }
 
-    @Test("A host has only its own app; an unknown host gets both. Neither is a watchface choice") func selectableWatchApps() {
-        #expect(GarminWatchApp.selectableCases(on: .trio) == [.trioApp])
-        #expect(GarminWatchApp.selectableCases(on: .loop) == [.loopApp])
-        #expect(GarminWatchApp.selectableCases(on: .unknown) == [.trioApp, .loopApp])
-        #expect(GarminWatchface.allCases == [.trio, .swissalpine, .complication])
+    @Test("A host has only its own of Trio App and Loop App, an unknown host both; Complication and WatchControls fit all. None is a watchface") func selectableWatchApps() {
+        #expect(GarminWatchApp.selectableCases(on: .trio) == [.trioApp, .complication, .watchControls])
+        #expect(GarminWatchApp.selectableCases(on: .loop) == [.loopApp, .complication, .watchControls])
+        #expect(GarminWatchApp.selectableCases(on: .unknown) == [.trioApp, .loopApp, .complication, .watchControls])
+        #expect(GarminWatchface.allCases == [.trio, .swissalpine])
     }
 
     @Test("The app is corrected only when it is the other host's") func fittingWatchApp() {
@@ -880,6 +892,10 @@ import Testing
         #expect(GarminWatchApp.loopApp.fitting(.loop) == .loopApp)
         for app in GarminWatchApp.allCases {
             #expect(app.fitting(.unknown) == app)
+        }
+        for host in [GarminHost.trio, .loop] {
+            #expect(GarminWatchApp.complication.fitting(host) == .complication)
+            #expect(GarminWatchApp.watchControls.fitting(host) == .watchControls)
         }
     }
 
@@ -989,6 +1005,27 @@ import Testing
         var both = settings
         both.isWatchfaceDataEnabled = true
         #expect(try JSONDecoder().decode(GarminWatchSettings.self, from: JSONEncoder().encode(both)) == both)
+    }
+
+    @Test("Complication saved as the watchface becomes the watch app, on if it got data", arguments: [true, false])
+    func complicationCarriedOver(gotData: Bool) throws {
+        let saved = Data(#"{"watchface":"complication","datafields":["swissalpine"],"isWatchfaceDataEnabled":\#(gotData)}"#.utf8)
+        let settings = try JSONDecoder().decode(GarminWatchSettings.self, from: saved)
+        #expect(settings.watchApp == .complication)
+        #expect(settings.isWatchAppEnabled == gotData)
+        #expect(settings.watchface == .trio, "The default, without data: there was no watchface")
+        #expect(settings.isWatchfaceDataEnabled == false)
+        #expect(settings.datafields == [.swissalpine])
+        #expect(try JSONDecoder().decode(GarminWatchSettings.self, from: JSONEncoder().encode(settings)) == settings, "Only once")
+    }
+
+    @Test("Complication saved as the watchface next to a watch app that is on: that app stays the only one")
+    func complicationNextToWatchApp() throws {
+        let saved = Data(#"{"watchface":"complication","isWatchfaceDataEnabled":true,"isWatchAppEnabled":true,"watchApp":"trioApp"}"#.utf8)
+        let settings = try JSONDecoder().decode(GarminWatchSettings.self, from: saved)
+        #expect(settings.watchApp == .trioApp)
+        #expect(settings.isWatchAppEnabled)
+        #expect(settings.isWatchfaceDataEnabled == false)
     }
 
     /// The choice that was one app for both hosts, before Trio App and Loop App.

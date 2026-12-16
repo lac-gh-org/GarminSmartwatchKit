@@ -29,7 +29,10 @@ import Testing
         """
         let settings = try decode(json)
 
-        #expect(settings.watchface == .complication)
+        #expect(settings.watchface == .trio, "Complication is now a watch app")
+        #expect(settings.watchApp == .complication)
+        #expect(settings.isWatchAppEnabled)
+        #expect(settings.isWatchfaceDataEnabled == false)
         #expect(settings.datafields == [.trio])
         #expect(settings.primaryAttributeChoice == .sensRatio)
         #expect(settings.isCommandControlEnabled == false)

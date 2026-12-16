@@ -30,8 +30,8 @@ don't add to its conflicts.
 
 1. **Trio App and Loop App** (6c9a494, split in two in 39f1de2, then a setting of their
    own): the two sideloaded watch apps, with the host's full 3 h at 5-minute spacing.
-   A *Watch App* switch next to the watchface and datafields sends to the host's own
-   app, so it can be used with any watchface; a note says that both may use more
+   The host's own app is a choice under *Watch App*, next to Complication and
+   Trio-WatchControls (4b), so it can be used with any watchface; a note says that both may use more
    battery. `GarminHost` tells the host by its name; an unknown host chooses the app.
    A saved app of the other host is switched when the settings are restored, and one
    saved in the watchface's place carries over to the switch. Needs `hostName` from 2.
@@ -47,9 +47,9 @@ don't add to its conflicts.
    `override`, `overrideEnd`, `tempTarget` and `tempTargetEnd` in the first entry, for
    display only and whether or not commands are on. Only Trio App and Loop App get
    them, so needs 1.
-5. **Commands from Trio App and Loop App**: the watch app is the command app while it is on
-   and fits the host, before Complication and Trio-WatchControls. Still one app, never two.
-   Needs 1 and part 4b.
+5. **Commands from Trio App and Loop App**: as with Complication and Trio-WatchControls in 4b,
+   the chosen watch app is the command app, here only if it fits the host. Still one app,
+   never two. Needs 1 and part 4b.
 
 Possible follow-up to time in range: Trio has its own Statistics Range and lower
 limit (`homeStatsPanelRange`, `timeInRangeType` 70/63) that the kit can't see, so on
