@@ -64,13 +64,11 @@ private struct GarminCommandsHelpView: View {
     var body: some View {
         List {
             Section {
-                Text(LocalizedString("The watch can log carbs and start or stop presets. It can never give a bolus.", comment: "Garmin commands help: what it can do"))
-            }
-            Section {
-                Text(LocalizedString("Only the Command Watch can send commands, from one app on it. Anyone wearing that watch can use them. Your other watches still show glucose.", comment: "Garmin commands help: the command watch"))
-            }
-            Section {
-                Text(String(format: LocalizedString("%@'s own limits still apply, such as the maximum carb entry.", comment: "Garmin commands help: limits (the app's name)"), GarminSmartwatchManager.hostName))
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(LocalizedString("The watch can log carbs and start or stop presets. It can never give a bolus.", comment: "Garmin commands help: what it can do"))
+                    Text(LocalizedString("Only the Command Watch can send commands, from one app on it. Anyone wearing that watch can use them. Your other watches still show glucose.", comment: "Garmin commands help: the command watch"))
+                    Text(String(format: LocalizedString("%@'s own limits still apply, such as the maximum carb entry.", comment: "Garmin commands help: limits (the app's name)"), GarminSmartwatchManager.hostName))
+                }
             }
         }
         .navigationTitle(LocalizedString("Watch Commands", comment: "Garmin commands help: title"))
@@ -249,12 +247,11 @@ struct GarminSettingsView: View {
                     .font(.footnote)
                     .foregroundStyle(.red)
             } else if model.settings.isCommandControlEnabled {
-                LabeledContent(
-                    LocalizedString("Watch App", comment: "Garmin settings: the one watch app that may send commands"),
-                    value: GarminCommandApp(model.settings).displayName
-                )
+                // The nil tag is there only while no watch is picked, so "Choose…" can't be picked back.
                 Picker(LocalizedString("Command Watch", comment: "Garmin settings: the one watch that may send commands"), selection: $model.settings.commandWatchID) {
-                    Text(LocalizedString("None", comment: "Garmin settings: no command watch")).tag(UUID?.none)
+                    if model.settings.commandWatchID == nil {
+                        Text(LocalizedString("Choose…", comment: "Garmin settings: no command watch picked yet")).tag(UUID?.none)
+                    }
                     ForEach(model.devices, id: \.uuid) { device in
                         Text(device.friendlyName ?? device.modelName ?? "").tag(device.uuid as UUID?)
                     }
@@ -264,6 +261,10 @@ struct GarminSettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(.red)
                 }
+                LabeledContent(
+                    LocalizedString("Command App", comment: "Garmin settings: the one watch app that may send commands"),
+                    value: GarminCommandApp(model.settings).displayName
+                )
             }
         } header: {
             Text(LocalizedString("Commands", comment: "Garmin settings: commands section"))
