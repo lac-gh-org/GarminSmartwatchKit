@@ -147,21 +147,17 @@ public enum GarminStatusReply: Equatable, Sendable {
     case whenChanged
 }
 
-/// The Connect IQ watch apps that take the watchface slot.
+/// The Connect IQ watchfaces.
 public enum GarminWatchface: String, CaseIterable, Identifiable, Codable, Hashable, Sendable {
     public var id: String { rawValue }
 
     case trio
     case swissalpine
-    /// Not a watchface but a Connect IQ watch app that republishes the payload as
-    /// complications, so any watchface with complication slots can show the data.
-    case complication
 
     public var displayName: String {
         switch self {
         case .trio: return LocalizedString("Trio", comment: "Garmin watchface: Trio")
         case .swissalpine: return LocalizedString("Swissalpine", comment: "Garmin watchface: SwissAlpine")
-        case .complication: return LocalizedString("Complication", comment: "Garmin watch app: complications")
         }
     }
 
@@ -170,26 +166,15 @@ public enum GarminWatchface: String, CaseIterable, Identifiable, Codable, Hashab
         switch self {
         case .trio: return UUID(uuidString: "7a121867-140e-41ba-9982-2e82e2aa6579")
         case .swissalpine: return UUID(uuidString: "4cea4efd-4aaf-4db4-8891-ef36dde14303")
-        case .complication: return UUID(uuidString: "0986fd19-604b-4bcb-a931-6f8621738682")
         }
     }
 
-    /// What the watch app reads beyond the values every app shows. Trio's help text
-    /// has both watchfaces show the Primary and Secondary Value; the Complication
-    /// app reads both and Glucose Colors.
-    public var payloadContent: GarminPayloadContent {
-        switch self {
-        case .trio, .swissalpine, .complication: return [.attributes, .colorScheme]
-        }
-    }
+    /// What the watchface reads beyond the values every app shows. Trio's help text has both
+    /// show the Primary and Secondary Value.
+    public var payloadContent: GarminPayloadContent { [.attributes, .colorScheme] }
 
-    /// The watchfaces keep what they were sent; the Complication app starts empty.
-    public var statusReply: GarminStatusReply {
-        switch self {
-        case .trio, .swissalpine: return .whenChanged
-        case .complication: return .always
-        }
-    }
+    /// A watchface keeps what it was sent.
+    public var statusReply: GarminStatusReply { .whenChanged }
 
     /// How far back the readings the watch app gets reach, measured from the newest
     /// reading; 0 sends the newest reading only. Time rather than a count, so it
@@ -199,7 +184,7 @@ public enum GarminWatchface: String, CaseIterable, Identifiable, Codable, Hashab
     public var historySpan: TimeInterval {
         switch self {
         case .trio: return 0
-        case .swissalpine, .complication: return 2 * 60 * 60
+        case .swissalpine: return 2 * 60 * 60
         }
     }
 
@@ -207,7 +192,7 @@ public enum GarminWatchface: String, CaseIterable, Identifiable, Codable, Hashab
     /// 24, as Trio's own Garmin support sends: SwissAlpine leaves out a message with 25.
     public var maxEntries: Int? {
         switch self {
-        case .swissalpine, .complication: return 24
+        case .swissalpine: return 24
         case .trio: return nil
         }
     }
@@ -215,11 +200,58 @@ public enum GarminWatchface: String, CaseIterable, Identifiable, Codable, Hashab
     /// The least time between two readings the watch app gets. With 5 minutes a
     /// 1-minute CGM sends every 5th reading, so these apps get as many readings, as
     /// far apart, as with a 5-minute CGM.
-    public var historySpacing: TimeInterval {
+    public var historySpacing: TimeInterval { 5 * 60 }
+}
+
+/// The one watch app that gets data, next to any watchface or none, and the only one that may send
+/// commands. The raw values are also the `owner` Complication and WatchControls read.
+public enum GarminWatchApp: String, CaseIterable, Identifiable, Codable, Hashable, Sendable {
+    public var id: String { rawValue }
+
+    /// Puts the values in any watchface's complications.
+    case complication
+    /// A glance that can send commands.
+    case watchControls
+
+    public var displayName: String {
         switch self {
-        case .trio, .swissalpine, .complication: return 5 * 60
+        case .complication: return LocalizedString("Complication", comment: "Garmin watch app: complications")
+        case .watchControls: return "Trio-WatchControls"
         }
     }
+
+    /// The Connect IQ store apps (live builds).
+    public var appUUID: UUID? {
+        switch self {
+        case .complication: return UUID(uuidString: "0986fd19-604b-4bcb-a931-6f8621738682")
+        case .watchControls: return UUID(uuidString: "d504737e-8315-48d4-b07e-4c421ffb6f54")
+        }
+    }
+
+    /// Both show the Primary and Secondary Value and read Glucose Colors.
+    public var payloadContent: GarminPayloadContent { [.attributes, .colorScheme] }
+
+    /// Each starts empty when opened.
+    public var statusReply: GarminStatusReply { .always }
+
+    /// See `GarminWatchface.historySpan`. WatchControls shows only the newest reading.
+    public var historySpan: TimeInterval {
+        switch self {
+        case .complication: return 2 * 60 * 60
+        case .watchControls: return 0
+        }
+    }
+
+    /// See `GarminWatchface.maxEntries`.
+    public var maxEntries: Int? {
+        switch self {
+        case .complication: return 24
+        case .watchControls: return nil
+        }
+    }
+
+    /// See `GarminWatchface.historySpacing`.
+    public var historySpacing: TimeInterval { 5 * 60 }
 }
 
 /// The Connect IQ datafields.
@@ -297,20 +329,19 @@ public enum GarminDatafield: String, CaseIterable, Identifiable, Codable, Hashab
     public var historySpacing: TimeInterval { 5 * 60 }
 }
 
-/// One of the watch apps the plugin sends to: the watchface, a datafield or
-/// Trio-WatchControls. Each answer comes from the app's own property.
+/// One of the watch apps the plugin sends to: the watchface, the watch app or a datafield.
+/// Each answer comes from the app's own property.
 public enum GarminChosenApp: Equatable, Sendable {
     case watchface(GarminWatchface)
+    case watchApp(GarminWatchApp)
     case datafield(GarminDatafield)
-    /// Only while it is the command app.
-    case watchControls
 
     /// What the app reads beyond the values every app shows.
     public var payloadContent: GarminPayloadContent {
         switch self {
         case let .watchface(watchface): return watchface.payloadContent
+        case let .watchApp(watchApp): return watchApp.payloadContent
         case let .datafield(datafield): return datafield.payloadContent
-        case .watchControls: return GarminWatchControls.payloadContent
         }
     }
 
@@ -318,8 +349,8 @@ public enum GarminChosenApp: Equatable, Sendable {
     public var statusReply: GarminStatusReply {
         switch self {
         case let .watchface(watchface): return watchface.statusReply
+        case let .watchApp(watchApp): return watchApp.statusReply
         case let .datafield(datafield): return datafield.statusReply
-        case .watchControls: return GarminWatchControls.statusReply
         }
     }
 
@@ -327,8 +358,8 @@ public enum GarminChosenApp: Equatable, Sendable {
     public var historySpan: TimeInterval {
         switch self {
         case let .watchface(watchface): return watchface.historySpan
+        case let .watchApp(watchApp): return watchApp.historySpan
         case let .datafield(datafield): return datafield.historySpan
-        case .watchControls: return GarminWatchControls.historySpan
         }
     }
 
@@ -336,8 +367,8 @@ public enum GarminChosenApp: Equatable, Sendable {
     public var historySpacing: TimeInterval {
         switch self {
         case let .watchface(watchface): return watchface.historySpacing
+        case let .watchApp(watchApp): return watchApp.historySpacing
         case let .datafield(datafield): return datafield.historySpacing
-        case .watchControls: return 5 * 60
         }
     }
 
@@ -345,8 +376,8 @@ public enum GarminChosenApp: Equatable, Sendable {
     public var maxEntries: Int? {
         switch self {
         case let .watchface(watchface): return watchface.maxEntries
+        case let .watchApp(watchApp): return watchApp.maxEntries
         case let .datafield(datafield): return datafield.maxEntries
-        case .watchControls: return nil
         }
     }
 
@@ -354,63 +385,37 @@ public enum GarminChosenApp: Equatable, Sendable {
     var logName: String {
         switch self {
         case let .watchface(watchface): return "watchface:\(watchface.displayName)"
+        case let .watchApp(watchApp): return "watch app:\(watchApp.displayName)"
         case let .datafield(datafield): return "datafield:\(datafield.displayName)"
-        case .watchControls: return "watch app:\(GarminWatchControls.displayName)"
         }
     }
 }
 
 // MARK: - Command app
 
-/// Connect IQ watch app that sends commands next to a Trio or SwissAlpine watchface.
-public enum GarminWatchControls {
-    public static let displayName = "Trio-WatchControls"
-    public static let appUUID = UUID(uuidString: "d504737e-8315-48d4-b07e-4c421ffb6f54")
-
-    /// Its glance shows the Primary and Secondary Value and reads Glucose Colors.
-    public static let payloadContent: GarminPayloadContent = [.attributes, .colorScheme]
-    /// Just opened, it starts empty.
-    public static let statusReply: GarminStatusReply = .always
-    /// It shows the newest reading only.
-    public static let historySpan: TimeInterval = 0
-}
-
 /// The one watch app allowed to send commands; with both command apps installed, both
 /// would otherwise prompt. The raw values are the `owner` the watch apps read.
 /// From mountrcg/Tai (MIT): https://github.com/mountrcg/Tai
-public enum GarminCommandApp: String, Sendable {
+public enum GarminCommandApp: String, CaseIterable, Sendable {
     case complication
     case watchControls
     case none
 
-    /// The watchface choice decides, since Complication then runs in the watchface slot;
-    /// only while it gets data, as it isn't registered otherwise.
+    /// The watch app while it gets data; with none, no app may send.
     public init(_ settings: GarminWatchSettings) {
-        if settings.watchface == .complication, settings.isWatchfaceDataEnabled {
-            self = .complication
-        } else {
-            self = settings.isCommandControlEnabled ? .watchControls : .none
-        }
+        self = settings.isWatchAppEnabled ? Self(rawValue: settings.watchApp.rawValue) ?? .none : .none
     }
 
-    public var appUUID: UUID? {
-        switch self {
-        case .complication: return GarminWatchface.complication.watchfaceUUID
-        case .watchControls: return GarminWatchControls.appUUID
-        case .none: return nil
-        }
-    }
+    private var watchApp: GarminWatchApp? { GarminWatchApp(rawValue: rawValue) }
+
+    public var appUUID: UUID? { watchApp?.appUUID }
 
     public var displayName: String {
-        switch self {
-        case .complication: return GarminWatchface.complication.displayName
-        case .watchControls: return GarminWatchControls.displayName
-        case .none: return LocalizedString("None", comment: "Garmin command app: none")
-        }
+        watchApp?.displayName ?? LocalizedString("None", comment: "Garmin command app: none")
     }
 
     /// Both command apps, whichever is current.
-    public static let appUUIDs = Set([GarminWatchface.complication.watchfaceUUID, GarminWatchControls.appUUID].compactMap { $0 })
+    public static let appUUIDs = Set(allCases.compactMap(\.appUUID))
 }
 
 // MARK: - Settings
@@ -423,8 +428,11 @@ public struct GarminWatchSettings: Codable, Hashable, Sendable {
     public var primaryAttributeChoice: GarminPrimaryAttributeChoice = .cob
     public var secondaryAttributeChoice: GarminSecondaryAttributeChoice = .tbr
     public var glucoseColorScheme: GarminGlucoseColorScheme = .staticColor
-    /// Off while the user switches watchfaces on the watch, or uses only a datafield.
+    /// Off while the user switches watchfaces on the watch, or uses only a watch app or datafield.
     public var isWatchfaceDataEnabled: Bool = true
+    /// Whether `watchApp` gets data, whatever the watchface does; off is None in the settings.
+    public var isWatchAppEnabled: Bool = false
+    public var watchApp: GarminWatchApp = .complication
     /// On by default, as Trio's home stats panel shows time in range by default.
     public var isTimeInRangeEnabled: Bool = true
     /// Today by default, as Trio's home stats panel.
@@ -461,17 +469,18 @@ public struct GarminWatchSettings: Codable, Hashable, Sendable {
         }
     }
 
-    /// What the chosen watchface and datafields read between them. The watchface
-    /// counts even while Send to Watchface is off, as that is often only while the
-    /// user switches watchfaces on the watch.
+    /// What the chosen apps read between them.
     public var payloadContent: GarminPayloadContent {
-        datafields.reduce(watchface.payloadContent) { $0.union($1.payloadContent) }
+        chosenApps.reduce(GarminPayloadContent()) { $0.union($1.payloadContent) }
     }
 
-    /// The watchface and every chosen datafield. The watchface counts even while Send to
-    /// Watchface is off, as for `payloadContent`.
+    /// The watchface, the watch app while it's on, and every chosen datafield. The watchface
+    /// counts even while Send to Watchface is off, as that is often only while the user
+    /// switches watchfaces on the watch.
     public var chosenApps: [GarminChosenApp] {
-        [.watchface(watchface)] + datafields.map { .datafield($0) }
+        var apps: [GarminChosenApp] = [.watchface(watchface)]
+        if isWatchAppEnabled { apps.append(.watchApp(watchApp)) }
+        return apps + datafields.map { .datafield($0) }
     }
 
     /// How far back the readings are read for the chosen apps together: as far as the
@@ -519,6 +528,17 @@ public struct GarminWatchSettings: Codable, Hashable, Sendable {
         secondaryAttributeChoice = value(.secondaryAttributeChoice, or: defaults.secondaryAttributeChoice)
         glucoseColorScheme = value(.glucoseColorScheme, or: defaults.glucoseColorScheme)
         isWatchfaceDataEnabled = value(.isWatchfaceDataEnabled, or: defaults.isWatchfaceDataEnabled)
+        isWatchAppEnabled = value(.isWatchAppEnabled, or: defaults.isWatchAppEnabled)
+        watchApp = value(.watchApp, or: defaults.watchApp)
+        if let saved = (try? container.decodeIfPresent(GarminWatchApp.self, forKey: .watchface)) ?? nil {
+            // Complication saved as the watchface by an older version: it becomes the watch app, and
+            // gets data if it did then. There was no watchface.
+            if !isWatchAppEnabled {
+                watchApp = saved
+                isWatchAppEnabled = isWatchfaceDataEnabled
+            }
+            isWatchfaceDataEnabled = false
+        }
         isTimeInRangeEnabled = value(.isTimeInRangeEnabled, or: defaults.isTimeInRangeEnabled)
         timeInRangePeriod = value(.timeInRangePeriod, or: defaults.timeInRangePeriod)
         timeInRangeTarget = value(.timeInRangeTarget, or: defaults.timeInRangeTarget)
@@ -540,6 +560,8 @@ public struct GarminWatchSettings: Codable, Hashable, Sendable {
         try container.encode(secondaryAttributeChoice, forKey: .secondaryAttributeChoice)
         try container.encode(glucoseColorScheme, forKey: .glucoseColorScheme)
         try container.encode(isWatchfaceDataEnabled, forKey: .isWatchfaceDataEnabled)
+        try container.encode(isWatchAppEnabled, forKey: .isWatchAppEnabled)
+        try container.encode(watchApp, forKey: .watchApp)
         try container.encode(isTimeInRangeEnabled, forKey: .isTimeInRangeEnabled)
         try container.encode(timeInRangePeriod, forKey: .timeInRangePeriod)
         try container.encode(timeInRangeTarget, forKey: .timeInRangeTarget)
@@ -557,6 +579,8 @@ public struct GarminWatchSettings: Codable, Hashable, Sendable {
         case secondaryAttributeChoice
         case glucoseColorScheme
         case isWatchfaceDataEnabled
+        case isWatchAppEnabled
+        case watchApp
         case isTimeInRangeEnabled
         case timeInRangePeriod
         case timeInRangeTarget

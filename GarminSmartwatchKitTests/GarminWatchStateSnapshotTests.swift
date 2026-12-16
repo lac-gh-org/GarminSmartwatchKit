@@ -630,9 +630,12 @@ import Testing
         #expect(try legacy([.loopgraph]) == "none")
     }
 
-    @Test("Each watch app reads only its own part of the payload; the settings count the chosen watchface and datafields") func payloadContent() {
+    @Test("Each watch app reads only its own part of the payload; the settings count the chosen watchface, watch app and datafields") func payloadContent() {
         for watchface in GarminWatchface.allCases {
             #expect(watchface.payloadContent == [.attributes, .colorScheme])
+        }
+        for watchApp in GarminWatchApp.allCases {
+            #expect(watchApp.payloadContent == [.attributes, .colorScheme])
         }
         #expect(GarminDatafield.trio.payloadContent == .attributes)
         #expect(GarminDatafield.swissalpine.payloadContent == .attributes)
@@ -640,7 +643,6 @@ import Testing
         #expect(GarminDatafield.none.payloadContent.isEmpty)
 
         var settings = GarminWatchSettings()
-        settings.watchface = .complication
         settings.datafields = []
         #expect(settings.payloadContent == [.attributes, .colorScheme])
         // Send to Watchface off only while switching: the watchface still counts.
@@ -648,6 +650,34 @@ import Testing
         #expect(settings.payloadContent == [.attributes, .colorScheme])
         // No app listed here reads the forecast or the time in range.
         #expect(settings.payloadContent.isDisjoint(with: [.forecast, .timeInRange]))
+        settings.isWatchAppEnabled = true
+        #expect(settings.chosenApps == [.watchface(.trio), .watchApp(.complication)])
+    }
+
+    @Test("Complication and Trio-WatchControls are the watch apps, with their app IDs and what they get; neither is a watchface")
+    func watchApps() {
+        #expect(GarminWatchface.allCases == [.trio, .swissalpine])
+        #expect(GarminWatchApp.allCases == [.complication, .watchControls])
+        #expect(GarminWatchApp.complication.appUUID == UUID(uuidString: "0986fd19-604b-4bcb-a931-6f8621738682"))
+        #expect(GarminWatchApp.watchControls.appUUID == UUID(uuidString: "d504737e-8315-48d4-b07e-4c421ffb6f54"))
+        #expect(GarminWatchApp.complication.historySpan == 2 * 60 * 60)
+        #expect(GarminWatchApp.complication.maxEntries == 24)
+        #expect(GarminWatchApp.watchControls.historySpan == 0, "It shows the newest reading only")
+        for app in GarminWatchApp.allCases {
+            #expect(app.statusReply == .always, "It starts empty when opened")
+        }
+    }
+
+    @Test("Complication saved as the watchface becomes the watch app, on if it got data", arguments: [true, false])
+    func complicationCarriedOver(gotData: Bool) throws {
+        let saved = Data(#"{"watchface":"complication","datafields":["swissalpine"],"isWatchfaceDataEnabled":\#(gotData)}"#.utf8)
+        let settings = try JSONDecoder().decode(GarminWatchSettings.self, from: saved)
+        #expect(settings.watchApp == .complication)
+        #expect(settings.isWatchAppEnabled == gotData)
+        #expect(settings.watchface == .trio, "The default, without data: there was no watchface")
+        #expect(settings.isWatchfaceDataEnabled == false)
+        #expect(settings.datafields == [.swissalpine])
+        #expect(try JSONDecoder().decode(GarminWatchSettings.self, from: JSONEncoder().encode(settings)) == settings, "Only once")
     }
 
     @Test("Saved devices come back") func devices() throws {

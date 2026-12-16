@@ -278,12 +278,12 @@ public final class GarminSmartwatchManager: NSObject {
     func chosenApp(for uuid: UUID?) -> GarminChosenApp? {
         guard let uuid else { return nil }
         if uuid == currentWatchface.watchfaceUUID { return .watchface(currentWatchface) }
+        if settings.isWatchAppEnabled, uuid == settings.watchApp.appUUID { return .watchApp(settings.watchApp) }
         if let datafield = currentDatafields.first(where: { $0.datafieldUUID == uuid }) { return .datafield(datafield) }
-        if currentCommandApp == .watchControls, uuid == GarminWatchControls.appUUID { return .watchControls }
         return nil
     }
 
-    /// Returns the display name for an app UUID (watchface, datafield or Trio-WatchControls).
+    /// Returns the display name for an app UUID (watchface, watch app or datafield).
     private func appDisplayName(for uuid: UUID) -> String {
         chosenApp(for: uuid)?.logName ?? "unknown app"
     }
@@ -322,7 +322,9 @@ public final class GarminSmartwatchManager: NSObject {
     private func settingsDidChange(from old: GarminWatchSettings) {
         let commandAppChanged = currentCommandApp != GarminCommandApp(old)
         if settings.watchface != old.watchface || settings.datafields != old.datafields
-            || settings.isWatchfaceDataEnabled != old.isWatchfaceDataEnabled || commandAppChanged
+            || settings.isWatchfaceDataEnabled != old.isWatchfaceDataEnabled
+            || settings.isWatchAppEnabled != old.isWatchAppEnabled || settings.watchApp != old.watchApp
+            || commandAppChanged
         {
             log("Garmin watch apps changed, re-registering devices")
             registerDevices(devices)
@@ -341,7 +343,7 @@ public final class GarminSmartwatchManager: NSObject {
     // MARK: - Device & App Registration
 
     /// Registers the given devices for ConnectIQ events (device status changes) and watch app messages.
-    /// It also creates and registers watch apps (watchface, data fields and Trio-WatchControls) for each device.
+    /// It also creates and registers watch apps (watchface, watch app and datafields) for each device.
     /// - Parameter devices: The devices to register.
     private func registerDevices(_ devices: [IQDevice]) {
         guard !isDeleted else { return }
@@ -367,6 +369,17 @@ public final class GarminSmartwatchManager: NSObject {
                 log("Garmin watchface data disabled, watchface not registered")
             }
 
+            // The watch app if enabled, whether or not the watchface gets data. On every watch, so one
+            // that isn't the command watch is told why its commands are refused.
+            if settings.isWatchAppEnabled,
+               let watchAppUUID = settings.watchApp.appUUID,
+               let watchApp = IQApp(uuid: watchAppUUID, store: UUID(), device: device)
+            {
+                log("Registered Garmin \(appDetailedName(for: watchAppUUID))")
+                watchApps.append(watchApp)
+                connectIQClient?.registerApp(watchApp, delegate: self)
+            }
+
             // Every chosen datafield, whether or not the watchface gets data
             for datafield in currentDatafields {
                 guard let datafieldUUID = datafield.datafieldUUID,
@@ -377,15 +390,6 @@ public final class GarminSmartwatchManager: NSObject {
                 connectIQClient?.registerApp(datafieldApp, delegate: self)
             }
 
-            // On every watch, so one that isn't the command watch is told why it is refused.
-            if currentCommandApp == .watchControls,
-               let watchControlsUUID = GarminWatchControls.appUUID,
-               let watchControlsApp = IQApp(uuid: watchControlsUUID, store: UUID(), device: device)
-            {
-                log("Registered Garmin \(appDetailedName(for: watchControlsUUID))")
-                watchApps.append(watchControlsApp)
-                connectIQClient?.registerApp(watchControlsApp, delegate: self)
-            }
         }
         let registeredKeys = Set(watchApps.compactMap(deliveryKey(for:)))
         owedDeliveries = owedDeliveries.filter { registeredKeys.contains($0.key) }

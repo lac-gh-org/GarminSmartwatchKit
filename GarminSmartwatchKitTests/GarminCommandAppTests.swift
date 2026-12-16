@@ -15,38 +15,38 @@ import Testing
 }
 
 @Suite("Garmin command app") struct GarminCommandAppTests {
-    private func settings(_ watchface: GarminWatchface, commands: Bool, isWatchfaceDataEnabled: Bool = true) -> GarminWatchSettings {
+    private func settings(_ watchApp: GarminWatchApp?, commands: Bool = true) -> GarminWatchSettings {
         var settings = GarminWatchSettings()
-        settings.watchface = watchface
+        if let watchApp { settings.watchApp = watchApp }
+        settings.isWatchAppEnabled = watchApp != nil
         settings.isCommandControlEnabled = commands
-        settings.isWatchfaceDataEnabled = isWatchfaceDataEnabled
         return settings
     }
 
-    @Test(
-        "The watchface decides the command app; commands on pick WatchControls next to any other watchface",
-        arguments: [
-            (GarminWatchface.complication, true, GarminCommandApp.complication),
-            (.complication, false, .complication),
-            (.trio, true, .watchControls),
-            (.swissalpine, true, .watchControls),
-            (.trio, false, .none),
-            (.swissalpine, false, .none)
-        ]
-    ) func fromSettings(watchface: GarminWatchface, commands: Bool, expected: GarminCommandApp) {
-        #expect(GarminCommandApp(settings(watchface, commands: commands)) == expected)
-        // With Send to Watchface off Complication isn't registered, so it isn't the command app.
-        let withoutWatchfaceData: GarminCommandApp = watchface == .complication
-            ? (commands ? .watchControls : .none) : expected
-        #expect(GarminCommandApp(settings(watchface, commands: commands, isWatchfaceDataEnabled: false)) == withoutWatchfaceData)
+    @Test("The command app is the chosen watch app, whatever the watchface and with commands on or off; with none there is none",
+          arguments: [GarminWatchApp.complication, .watchControls])
+    func fromSettings(watchApp: GarminWatchApp) {
+        for commands in [true, false] {
+            for watchface in GarminWatchface.allCases {
+                for isWatchfaceDataEnabled in [true, false] {
+                    func with(_ app: GarminWatchApp?) -> GarminWatchSettings {
+                        var settings = settings(app, commands: commands)
+                        settings.watchface = watchface
+                        settings.isWatchfaceDataEnabled = isWatchfaceDataEnabled
+                        return settings
+                    }
+                    #expect(GarminCommandApp(with(watchApp)).appUUID == watchApp.appUUID)
+                    #expect(GarminCommandApp(with(nil)) == .none)
+                }
+            }
+        }
     }
 
     @Test("Each command app has its app UUID; none has no UUID") func appUUIDs() {
-        #expect(GarminCommandApp.complication.appUUID == GarminWatchface.complication.watchfaceUUID)
-        #expect(GarminCommandApp.watchControls.appUUID == GarminWatchControls.appUUID)
+        #expect(GarminCommandApp.complication.appUUID == GarminWatchApp.complication.appUUID)
+        #expect(GarminCommandApp.watchControls.appUUID == UUID(uuidString: "d504737e-8315-48d4-b07e-4c421ffb6f54"))
         #expect(GarminCommandApp.none.appUUID == nil)
-        #expect(GarminWatchControls.appUUID == UUID(uuidString: "d504737e-8315-48d4-b07e-4c421ffb6f54"))
-        #expect(GarminCommandApp.appUUIDs == [GarminWatchface.complication.watchfaceUUID!, GarminWatchControls.appUUID!])
+        #expect(GarminCommandApp.appUUIDs == Set(GarminWatchApp.allCases.compactMap(\.appUUID)))
     }
 
     @Test("The owner the watch reads is the raw value") func rawValues() {
@@ -54,7 +54,7 @@ import Testing
         #expect(GarminCommandApp.watchControls.rawValue == "watchControls")
         #expect(GarminCommandApp.none.rawValue == "none")
         #expect(GarminCommandApp.watchControls.displayName == "Trio-WatchControls")
-        #expect(GarminCommandApp.complication.displayName == GarminWatchface.complication.displayName)
+        #expect(GarminCommandApp.complication.displayName == GarminWatchApp.complication.displayName)
     }
 }
 
@@ -157,8 +157,8 @@ import Testing
     private let host = RecordingHost()
     private let deviceA = IQDevice(id: UUID(), modelName: "fenix 9 Pro", friendlyName: "A")!
     private let deviceB = IQDevice(id: UUID(), modelName: "Enduro 3", friendlyName: "B")!
-    private let watchControlsUUID = GarminWatchControls.appUUID!
-    private let complicationUUID = GarminWatchface.complication.watchfaceUUID!
+    private let watchControlsUUID = GarminWatchApp.watchControls.appUUID!
+    private let complicationUUID = GarminWatchApp.complication.appUUID!
 
     init() {
         manager.connectIQClient = spy
@@ -166,10 +166,12 @@ import Testing
         manager.smartwatchManagerDelegate = host
     }
 
-    /// Both watches chosen, A the command watch, and no datafields.
-    private func start(_ watchface: GarminWatchface = .trio, commands: Bool = true) async {
+    /// Both watches chosen, A the command watch, the Trio watchface, `watchApp` (`nil` for None) and no datafields.
+    private func start(_ watchApp: GarminWatchApp? = .watchControls, commands: Bool = true) async {
         change {
-            $0.watchface = watchface
+            $0.watchface = .trio
+            if let watchApp { $0.watchApp = watchApp }
+            $0.isWatchAppEnabled = watchApp != nil
             $0.datafields = []
         }
         manager.updateDeviceList([deviceA, deviceB])
@@ -225,18 +227,22 @@ import Testing
 
     // MARK: - Registration
 
-    @Test("WatchControls is registered on every watch only while it is the command app")
-    func watchControlsRegistered() async {
-        await start(commands: false)
+    @Test("The watch app is registered on every watch only while it is chosen, with commands on or off")
+    func watchAppRegistered() async {
+        await start(nil, commands: false)
         #expect(registrations(of: watchControlsUUID).isEmpty)
         #expect(manager.chosenApp(for: watchControlsUUID) == nil)
 
-        change { $0.isCommandControlEnabled = true }
+        change {
+            $0.watchApp = .watchControls
+            $0.isWatchAppEnabled = true
+        }
         #expect(registrations(of: watchControlsUUID) == [deviceA.uuid, deviceB.uuid])
-        #expect(manager.chosenApp(for: watchControlsUUID) == .watchControls)
+        #expect(manager.chosenApp(for: watchControlsUUID) == .watchApp(.watchControls))
 
-        change { $0.watchface = .complication }
+        change { $0.watchApp = .complication }
         #expect(registrations(of: watchControlsUUID).count == 2, "Not registered again")
+        #expect(registrations(of: complicationUUID) == [deviceA.uuid, deviceB.uuid])
         #expect(manager.chosenApp(for: watchControlsUUID) == nil)
     }
 
@@ -387,9 +393,9 @@ import Testing
         #expect(acks.map(\.deviceUUID) == [deviceB.uuid, deviceA.uuid, deviceA.uuid, deviceA.uuid])
     }
 
-    @Test("No command runs while commands are off or no command watch is picked", arguments: [GarminWatchface.trio, .complication])
-    func commandWhileOff(watchface: GarminWatchface) async {
-        await start(watchface, commands: false)
+    @Test("No command runs while commands are off or no command watch is picked", arguments: [GarminWatchApp.watchControls, .complication])
+    func commandWhileOff(watchApp: GarminWatchApp) async {
+        await start(watchApp, commands: false)
         for appUUID in [watchControlsUUID, complicationUUID] {
             await receive(command(), from: appUUID, on: deviceA)
         }
@@ -468,7 +474,7 @@ import Testing
 
         change { $0.primaryAttributeChoice = .isf }
         #expect(!revoked(), "A display choice revokes nothing")
-        change { $0.watchface = .complication }
+        change { $0.watchApp = .complication }
         #expect(revoked())
         change { $0.commandWatchID = deviceB.uuid }
         #expect(revoked())
@@ -498,10 +504,10 @@ import Testing
 
     // MARK: - Presets
 
-    @Test("Presets go only to the command app on the command watch", arguments: [GarminWatchface.trio, .complication])
-    func presetsTarget(watchface: GarminWatchface) async {
-        await start(watchface)
-        let commandApp = watchface == .complication ? complicationUUID : watchControlsUUID
+    @Test("Presets go only to the command app on the command watch", arguments: [GarminWatchApp.watchControls, .complication])
+    func presetsTarget(watchApp: GarminWatchApp) async {
+        await start(watchApp)
+        let commandApp = watchApp.appUUID!
         #expect(Set(presetSends(to: commandApp)) == [deviceA.uuid])
         #expect(allPresetSends == presetSends(to: commandApp).count)
 
@@ -516,9 +522,9 @@ import Testing
         #expect(presetSends(to: commandApp).last == deviceB.uuid, "The new command watch gets them")
     }
 
-    @Test("No presets while commands are off or no command watch is picked", arguments: [GarminWatchface.trio, .complication])
-    func noPresets(watchface: GarminWatchface) async {
-        await start(watchface, commands: false)
+    @Test("No presets while commands are off or no command watch is picked", arguments: [GarminWatchApp.watchControls, .complication])
+    func noPresets(watchApp: GarminWatchApp) async {
+        await start(watchApp, commands: false)
         manager.hostDataDidChange(.presets)
         await settle()
         #expect(allPresetSends == 0)
@@ -583,13 +589,13 @@ import Testing
 
     // MARK: - Commands off
 
-    @Test("Turning commands off tells the app that had them, once", arguments: [GarminWatchface.trio, .complication])
-    func offWhenTurnedOff(watchface: GarminWatchface) async {
-        await start(watchface)
+    @Test("Turning commands off tells the app that had them, once", arguments: [GarminWatchApp.watchControls, .complication])
+    func offWhenTurnedOff(watchApp: GarminWatchApp) async {
+        await start(watchApp)
         #expect(allOffSends == 0)
 
         change { $0.isCommandControlEnabled = false }
-        #expect(offSends(to: watchface == .complication ? complicationUUID : watchControlsUUID) == [deviceA.uuid])
+        #expect(offSends(to: watchApp.appUUID!) == [deviceA.uuid])
         #expect(allOffSends == 1)
         #expect(manager.toldCommandsOn.isEmpty)
 
@@ -603,7 +609,7 @@ import Testing
         await start(.complication, commands: false)
         manager.broadcastWatchStateData(state)
         manager.deviceCharacteristicsDiscovered(deviceA)
-        change { $0.watchface = .trio }
+        change { $0.watchApp = .watchControls }
         await manager.delete()
         #expect(allOffSends == 0)
         #expect(allPresetSends == 0)
@@ -612,7 +618,7 @@ import Testing
     @Test("The app or watch that commands moved away from is told they are off; the new one gets the list")
     func offWhenMoved() async {
         await start()
-        change { $0.watchface = .complication }
+        change { $0.watchApp = .complication }
         await waitUntil { presetSends(to: complicationUUID) == [deviceA.uuid] }
         #expect(offSends(to: watchControlsUUID) == [deviceA.uuid])
         #expect(presetSends(to: complicationUUID) == [deviceA.uuid])
@@ -723,7 +729,7 @@ import Testing
     }
 
     @Test("No other app is woken") func wakesNoOtherApp() async {
-        await start(.swissalpine, commands: false)
+        await start(nil, commands: false)
         manager.broadcastWatchStateData(state)
         #expect(spy.notices.isEmpty)
     }
@@ -746,7 +752,7 @@ import Testing
     func neverStandsDown() async {
         await start()
         manager.broadcastWatchStateData(state)
-        change { $0.watchface = .complication }
+        change { $0.watchApp = .complication }
         manager.broadcastWatchStateData(state)
         change { $0.commandWatchID = deviceB.uuid }
         await settle()

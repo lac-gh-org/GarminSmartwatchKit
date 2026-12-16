@@ -97,7 +97,7 @@ import Testing
     func noRetryAfterDelete() async {
         let rig = DeliveryRig(datafields: [], devices: [0])
         rig.manager.sendRetryDelay = 0.2
-        rig.spy.script([.failure_Timeout], for: rig.watchfaceUUID, on: rig.deviceA.uuid)
+        rig.spy.script([.failure_Timeout], for: rig.complicationUUID, on: rig.deviceA.uuid)
         rig.broadcast(120)
         #expect(rig.spy.sent.count == 1)
 
@@ -138,8 +138,8 @@ import Testing
         await rig.manager.delete()
         rig.broadcast(121)
         rig.manager.deviceCharacteristicsDiscovered(rig.deviceA)
-        rig.hearFrom(rig.watchfaceUUID, on: rig.deviceA)
-        rig.manager.receivedMessage("status", from: rig.app(rig.watchfaceUUID, on: rig.deviceB))
+        rig.hearFrom(rig.complicationUUID, on: rig.deviceA)
+        rig.manager.receivedMessage("status", from: rig.app(rig.complicationUUID, on: rig.deviceB))
         rig.manager.updateDeviceList([rig.deviceA])
         await rig.settle()
 

@@ -109,10 +109,11 @@ struct GarminSettingsView: View {
             }
 
             devicesSection
+            watchfaceSection
             watchAppSection
             datafieldsSection
             commandsSection
-            // Only what the chosen watchface and datafields read.
+            // Only what the chosen watchface, watch app and datafields read.
             if !content.isDisjoint(with: [.attributes, .colorScheme]) {
                 displaySection
             }
@@ -191,7 +192,7 @@ struct GarminSettingsView: View {
         }
     }
 
-    private var watchAppSection: some View {
+    private var watchfaceSection: some View {
         Section {
             Picker(LocalizedString("Watchface", comment: "Garmin settings: watchface picker"), selection: $model.settings.watchface) {
                 ForEach(GarminWatchface.allCases) { Text($0.displayName).tag($0) }
@@ -203,9 +204,37 @@ struct GarminSettingsView: View {
             }
             Toggle(LocalizedString("Send to Watchface", comment: "Garmin settings: watchface data toggle"), isOn: $model.settings.isWatchfaceDataEnabled)
         } header: {
-            Text(LocalizedString("Watch Apps", comment: "Garmin settings: watch apps section"))
+            Text(LocalizedString("Watchface", comment: "Garmin settings: watchface section"))
         } footer: {
-            Text(LocalizedString("Turn off Send to Watchface to use only datafields. Complication is a watch app that puts the values in any watchface's complications.", comment: "Garmin settings: watch apps footer"))
+            Text(LocalizedString("Turn off Send to Watchface if you don't use one of these.", comment: "Garmin settings: watchface footer"))
+        }
+    }
+
+    /// The watch app that gets data, `nil` for none.
+    private var chosenWatchApp: Binding<GarminWatchApp?> {
+        Binding(
+            get: { model.settings.isWatchAppEnabled ? model.settings.watchApp : nil },
+            set: { app in
+                // One change, so the apps are registered again only once.
+                var settings = model.settings
+                if let app { settings.watchApp = app }
+                settings.isWatchAppEnabled = app != nil
+                model.settings = settings
+            }
+        )
+    }
+
+    /// One watch app, whatever the watchface is, or none.
+    private var watchAppSection: some View {
+        Section {
+            Picker(LocalizedString("Watch App", comment: "Garmin settings: watch app picker"), selection: chosenWatchApp) {
+                Text(LocalizedString("None", comment: "Garmin settings: no watch app")).tag(GarminWatchApp?.none)
+                ForEach(GarminWatchApp.allCases) { Text($0.displayName).tag(GarminWatchApp?.some($0)) }
+            }
+        } header: {
+            Text(LocalizedString("Watch App", comment: "Garmin settings: watch app section"))
+        } footer: {
+            Text(LocalizedString("Complication puts the values in any watchface's complications. Trio-WatchControls has a glance. Each works with any watchface, and only the one chosen here can send commands.", comment: "Garmin settings: watch app footer"))
         }
     }
 
@@ -262,6 +291,11 @@ struct GarminSettingsView: View {
                     LocalizedString("Command App", comment: "Garmin settings: the one watch app that may send commands"),
                     value: GarminCommandApp(model.settings).displayName
                 )
+                if GarminCommandApp(model.settings) == .none {
+                    Text(LocalizedString("No app can send commands until you choose a Watch App above.", comment: "Garmin settings: no command app"))
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
             }
             SettingDescription(text: Text(LocalizedString("Log carbs and start or stop presets from one Garmin watch.", comment: "Garmin settings: commands description"))) {
                 GarminCommandsHelpView()
@@ -305,18 +339,19 @@ struct GarminSettingsView: View {
         }
     }
 
-    /// The chosen watchface and datafields, and the command app, that show the Primary and Secondary Value.
+    /// The chosen watchface, watch app and datafields that show the Primary and Secondary Value.
     private var attributeApps: [String] {
         var apps: [String] = []
         let watchface = model.settings.watchface
         if watchface.payloadContent.contains(.attributes) {
             apps.append(String(format: LocalizedString("%@ (watchface)", comment: "Garmin settings: a watchface in the display footer"), watchface.displayName))
         }
+        let watchApp = model.settings.watchApp
+        if model.settings.isWatchAppEnabled, watchApp.payloadContent.contains(.attributes) {
+            apps.append(String(format: LocalizedString("%@ (watch app)", comment: "Garmin settings: a watch app in the display footer"), watchApp.displayName))
+        }
         for datafield in model.settings.datafields where datafield.payloadContent.contains(.attributes) {
             apps.append(String(format: LocalizedString("%@ (datafield)", comment: "Garmin settings: a datafield in the display footer"), datafield.displayName))
-        }
-        if GarminCommandApp(model.settings) == .watchControls {
-            apps.append(GarminWatchControls.displayName)
         }
         return apps
     }
