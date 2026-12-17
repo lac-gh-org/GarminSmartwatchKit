@@ -3,8 +3,10 @@
 Draft, 2026-12-14.
 Nothing here is built.
 
-**Someone with cryptography experience should review this before it is built.** The building blocks are
-standard. The way they are put together is new. Who does that is still open.
+**Someone with cryptography experience should review this before boluses (part 5) are built.** The
+building blocks are standard. The way they are put together is new. Carbs, overrides and temp targets go
+ahead without that review. They rely on the test vectors, the simulated attacker test and the usual code
+review. One choice needs the closest look: only the phone learns whether the code was right (section 7.1).
 
 Part A is for everyone. Part B is for whoever builds or reviews it.
 
@@ -288,9 +290,13 @@ signatures over their whole length; in Swift with `HMAC.isValidAuthenticationCod
 | 1 | Kit: pairing and signing, together with 4b. Main never accepts an unsigned command |
 | 2 | Trio App and Loop App: the same on the watch |
 | 3 | Later: signed glucose, before boluses (part 5) |
+| – | Before part 5: a review by someone with cryptography experience |
 
 The kit's maintainer decides whether 1 is split, and whether the key storage should use LoopKit's `KeychainManager`. Its default lets
 the key move to a new phone, so it would need its own setting.
+
+The description of PR 1 points to this design and asks for comments on the one unusual choice in 7.1:
+only the phone learns whether the code was right.
 
 ## 11. Tests
 
