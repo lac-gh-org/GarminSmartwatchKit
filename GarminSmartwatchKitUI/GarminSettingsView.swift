@@ -111,7 +111,7 @@ struct GarminSettingsView: View {
             devicesSection
             watchfaceSection
             watchAppSection
-            datafieldsSection
+            datafieldSection
             commandsSection
             // Only what the chosen watchface, watch app and datafields read.
             if !content.isDisjoint(with: .attributes) || showsGlucoseColors {
@@ -260,30 +260,16 @@ struct GarminSettingsView: View {
         GarminSmartwatchManager.host == .loop
     }
 
-    /// A checkmark row per datafield: any of them, or none.
-    private var datafieldsSection: some View {
+    private var datafieldSection: some View {
         Section {
-            ForEach(GarminDatafield.selectableCases) { datafield in
-                let isChosen = model.settings.datafields.contains(datafield)
-                Button {
-                    model.settings.toggleDatafield(datafield)
-                } label: {
-                    HStack {
-                        Text(datafield.displayName)
-                            .foregroundStyle(Color.primary)
-                        Spacer()
-                        if isChosen {
-                            Image(systemName: "checkmark")
-                                .foregroundStyle(Color.accentColor)
-                        }
-                    }
-                }
-                .accessibilityAddTraits(isChosen ? .isSelected : [])
+            Picker(LocalizedString("Datafield", comment: "Garmin settings: datafield picker"), selection: $model.settings.datafield) {
+                Text(LocalizedString("None", comment: "Garmin settings: no datafield")).tag(GarminDatafield.none)
+                ForEach(GarminDatafield.selectableCases) { Text($0.displayName).tag($0) }
             }
         } header: {
-            Text(LocalizedString("Datafields", comment: "Garmin settings: datafields section"))
+            Text(LocalizedString("Datafield", comment: "Garmin settings: datafield section"))
         } footer: {
-            Text(LocalizedString("Choose the datafields you use in activities on the watch, or none. LoopGraph isn't in the Connect IQ store: build it from its source and install it on the watch yourself.", comment: "Garmin settings: datafields footer"))
+            Text(LocalizedString("Choose the datafield you use in activities on the watch, or none. One at a time: two on the same activity would record each value twice. LoopGraph isn't in the Connect IQ store: build it from its source and install it on the watch yourself.", comment: "Garmin settings: datafield footer"))
         }
     }
 
@@ -391,7 +377,8 @@ struct GarminSettingsView: View {
         if model.settings.isWatchAppEnabled, watchApp.payloadContent.contains(part) {
             apps.append(String(format: LocalizedString("%@ (watch app)", comment: "Garmin settings: a watch app in the display footer"), watchApp.displayName))
         }
-        for datafield in model.settings.datafields where datafield.payloadContent.contains(part) {
+        let datafield = model.settings.datafield
+        if datafield.payloadContent.contains(part) {
             apps.append(String(format: LocalizedString("%@ (datafield)", comment: "Garmin settings: a datafield in the display footer"), datafield.displayName))
         }
         return apps

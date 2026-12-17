@@ -11,7 +11,7 @@ It is derived from Trio's `GarminManager`, `GarminWatchState` and `GarminWatchSe
 - Sends glucose (with 2 h of history for SwissAlpine, the complication app and LoopGraph, readings at least 5 minutes apart whatever the CGM, 24 entries at most), trend, delta, IOB, COB, last loop, temp or scheduled basal, ISF, eventual glucose, sensitivity ratio and target to:
   - a watchface: Trio or SwissAlpine;
   - one watch app, next to the watchface or instead of it: Trio App or Loop App (each only in its own host), Complication, Trio-WatchControls, or none;
-  - any of the datafields: Trio, SwissAlpine, [LoopGraph](https://github.com/elnjensen/LoopGraphDatafield) (Eric Jensen; not in the Connect IQ store, built and installed by the user), or none.
+  - one datafield: Trio, SwissAlpine, [LoopGraph](https://github.com/elnjensen/LoopGraphDatafield) (Eric Jensen; not in the Connect IQ store, built and installed by the user), or none.
 - Each watch app gets only the parts it reads (LoopGraph: the forecast cone), and history only if it shows it.
 - **Watch commands, off by default** (*Enable Watch Commands*), from [Tai](https://github.com/mountrcg/Tai) and its Garmin v1 message format: log carbs, start and stop overrides and temp targets (in hosts that have them). Boluses and meal boluses are always refused.
   - **One app:** only the command app's commands run. That is the watch app chosen under Watch App; with none, no app can send. Trio App is refused in Loop, and Loop App in Trio.

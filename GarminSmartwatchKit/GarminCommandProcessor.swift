@@ -170,20 +170,32 @@ final class GarminCommandAuthorization: @unchecked Sendable {
             return GarminWatchCommandPresets(overridePresets: [], tempTargetPresets: [])
         }
         let overrides = await host.overridePresets()
-        let activeOverrideID = await Self.presetID(of: host.activeOverride())
+        let activeOverride = await host.activeOverride()
         let tempTargets = await host.tempTargetPresets() ?? []
-        let activeTempTargetID = await Self.presetID(of: host.activeTempTarget())
+        let activeTempTarget = await host.activeTempTarget()
         let maxCarbs = await host.maximumCarbEntry()
         // read last, so a switch turned off is reported off in the very next reply
         let settings = host.commandSettings
 
+        let overridePresets = Self.sortedByName(overrides).map {
+            GarminWatchPreset(name: $0.name, isEnabled: $0.id == Self.presetID(of: activeOverride))
+        }
+        let tempTargetPresets = Self.sortedByName(tempTargets).map {
+            GarminWatchPreset(name: $0.name, isEnabled: $0.id == Self.presetID(of: activeTempTarget))
+        }
+        // What runs but isn't listed (pre-meal, a custom one) is named apart, so the watch can end it.
+        func unlisted(_ adjustment: TemporaryScheduleOverride?, in presets: [GarminWatchPreset], fallback: String) -> String? {
+            guard !presets.contains(where: \.isEnabled), let adjustment,
+                  adjustment.startDate <= now(), now() < adjustment.actualEndDate
+            else { return nil }
+            return GarminRunningName.of(adjustment, fallback: fallback)
+        }
+
         return GarminWatchCommandPresets(
-            overridePresets: Self.sortedByName(overrides).map {
-                GarminWatchPreset(name: $0.name, isEnabled: $0.id == activeOverrideID)
-            },
-            tempTargetPresets: Self.sortedByName(tempTargets).map {
-                GarminWatchPreset(name: $0.name, isEnabled: $0.id == activeTempTargetID)
-            },
+            overridePresets: overridePresets,
+            tempTargetPresets: tempTargetPresets,
+            activeOverride: unlisted(activeOverride, in: overridePresets, fallback: GarminRunningName.override(hostName: GarminSmartwatchManager.hostName)),
+            activeTempTarget: unlisted(activeTempTarget, in: tempTargetPresets, fallback: GarminRunningName.tempTarget),
             capabilities: GarminWatchCommandCapabilities(
                 isCommandControlEnabled: settings.isCommandControlEnabled,
                 isBolusCommandEnabled: false,
@@ -522,4 +534,29 @@ private enum GarminCommandMessage {
     static var tempTargetStopped: String { LocalizedString("Temp target stopped.", comment: "Garmin watch ack: temp target stopped") }
     static var tempTargetStartFailed: String { LocalizedString("Couldn't start temp target.", comment: "Garmin watch ack: temp target start failed") }
     static var tempTargetStopFailed: String { LocalizedString("Couldn't stop temp target.", comment: "Garmin watch ack: temp target stop failed") }
+}
+
+/// The name the watch shows for a running override or temp target.
+enum GarminRunningName {
+    /// Its preset's or activity's name, "Pre-Meal" for Loop's pre-meal, else `fallback`.
+    static func of(_ adjustment: TemporaryScheduleOverride, fallback: String) -> String {
+        let name: String
+        switch adjustment.context {
+        case let .preset(preset): name = preset.name
+        case let .activity(activity): name = activity.activityType.name
+        case .preMeal: name = LocalizedString("Pre-Meal", comment: "Garmin watch: Loop's pre-meal preset is running")
+        case .custom: name = fallback
+        }
+        return name.isEmpty ? fallback : name
+    }
+
+    /// For a custom or unnamed override. Loop calls its overrides presets.
+    static func override(hostName: String?) -> String {
+        func contains(_ word: String) -> Bool { hostName?.range(of: word, options: .caseInsensitive) != nil }
+        return contains("loop") && !contains("trio")
+            ? LocalizedString("Preset", comment: "Garmin watch: a running Loop preset without a name")
+            : LocalizedString("Override", comment: "Garmin watch: a running override without a name")
+    }
+
+    static var tempTarget: String { LocalizedString("Temp target", comment: "Garmin watch: a running temp target without a name") }
 }

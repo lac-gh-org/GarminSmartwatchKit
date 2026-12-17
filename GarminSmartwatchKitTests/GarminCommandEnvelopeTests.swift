@@ -420,6 +420,19 @@ import Testing
         #expect(try #require(reply["tempTargetPresets"] as? [[String: Any]]).isEmpty)
     }
 
+    @Test("A running override or temp target that isn't listed goes by name; without one the keys are left out")
+    func presetsResponseActive() {
+        var presets = GarminWatchCommandPresets(overridePresets: [], tempTargetPresets: [])
+        presets.activeOverride = "Pre-Meal"
+        presets.activeTempTarget = "Temp target"
+        let reply = GarminCommandEnvelope.presetsResponse(presets)
+        #expect(reply["activeOverride"] as? String == "Pre-Meal")
+        #expect(reply["activeTempTarget"] as? String == "Temp target")
+
+        presets.activeTempTarget = nil
+        #expect(GarminCommandEnvelope.presetsResponse(presets)["activeTempTarget"] == nil)
+    }
+
     @Test("Presets without capabilities describe a phone that accepts nothing")
     func presetsResponseDefaults() throws {
         let reply = GarminCommandEnvelope.presetsResponse(GarminWatchCommandPresets(overridePresets: [], tempTargetPresets: []))

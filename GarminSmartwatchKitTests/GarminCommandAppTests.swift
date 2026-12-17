@@ -187,13 +187,13 @@ import Testing
         manager.smartwatchManagerDelegate = host
     }
 
-    /// Both watches chosen, A the command watch, the Trio watchface, `watchApp` (`nil` for None) and no datafields.
+    /// Both watches chosen, A the command watch, the Trio watchface, `watchApp` (`nil` for None) and no datafield.
     private func start(_ watchApp: GarminWatchApp? = .watchControls, commands: Bool = true) async {
         change {
             $0.watchface = .trio
             if let watchApp { $0.watchApp = watchApp }
             $0.isWatchAppEnabled = watchApp != nil
-            $0.datafields = []
+            $0.datafield = .none
         }
         manager.updateDeviceList([deviceA, deviceB])
         change {
@@ -807,7 +807,7 @@ import Testing
     private let complicationUUID = GarminWatchApp.complication.appUUID!
     private let watchControlsUUID = GarminWatchApp.watchControls.appUUID!
 
-    /// The host's own watch app on, commands on and no datafields.
+    /// The host's own watch app on, commands on and no datafield.
     private func start(_ host: GarminHost) async throws -> Rig {
         let manager = try #require(GarminSmartwatchManager(rawState: [:], host: host, connectIQClient: nil))
         let rig = Rig(manager: manager, watchApp: GarminWatchApp.trioApp.fitting(host))
@@ -817,7 +817,7 @@ import Testing
         #expect(manager.settings.watchApp == rig.watchApp)
         manager.updateDeviceList([rig.device])
         change(rig) {
-            $0.datafields = []
+            $0.datafield = .none
             $0.isWatchAppEnabled = true
             $0.isCommandControlEnabled = true
         }
