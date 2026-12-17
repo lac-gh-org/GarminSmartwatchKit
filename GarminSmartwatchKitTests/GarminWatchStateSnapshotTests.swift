@@ -252,7 +252,7 @@ import Testing
         #expect(states[36].date == milliseconds(minutesAgo: 180))
     }
 
-    @Test("Trio App and Loop App get every reading in the host's 3 h, and only 5 minutes apart from a 1-minute CGM", arguments: GarminWatchApp.allCases)
+    @Test("Trio App and Loop App get every reading in the host's 3 h, and only 5 minutes apart from a 1-minute CGM", arguments: [GarminWatchApp.trioApp, .loopApp])
     func hostAppHistory(app: GarminWatchApp) {
         var appOptions = options
         appOptions.historySpan = app.historySpan
@@ -422,7 +422,7 @@ import Testing
         for app in all {
             let with = try sent(states(override: running, tempTarget: running), to: app)
             let without = try sent(states(), to: app)
-            if case .watchApp = app {
+            if app == .watchApp(.trioApp) || app == .watchApp(.loopApp) {
                 let first = try #require(with.firstObject as? [String: Any])
                 #expect(GarminWatchState.keys(for: .running).isSubset(of: first.keys))
             } else {
