@@ -409,15 +409,11 @@ public extension GarminWatchState {
         }
 
         if let active = running(host.activeOverride, now: now) {
-            // Loop calls its overrides presets.
-            let custom = GarminHost(name: options.hostName) == .loop
-                ? LocalizedString("Preset", comment: "Garmin watch: a running Loop preset without a name")
-                : LocalizedString("Override", comment: "Garmin watch: a running override without a name")
-            first.overrideName = name(of: active, custom: custom)
+            first.overrideName = GarminRunningName.of(active, fallback: GarminRunningName.override(hostName: options.hostName))
             first.overrideEnd = end(of: active)
         }
         if let active = running(host.activeTempTarget, now: now) {
-            first.tempTargetName = name(of: active, custom: LocalizedString("Temp target", comment: "Garmin watch: a running temp target without a name"))
+            first.tempTargetName = GarminRunningName.of(active, fallback: GarminRunningName.tempTarget)
             first.tempTargetEnd = end(of: active)
         }
 
@@ -435,18 +431,6 @@ public extension GarminWatchState {
         return adjustment
     }
 
-    /// The preset's name, as the host shows it; `custom` for one not started from a
-    /// preset, or from one without a name. Pre-meal and the activities are Loop's only.
-    private static func name(of adjustment: TemporaryScheduleOverride, custom: String) -> String {
-        let name: String
-        switch adjustment.context {
-        case let .preset(preset): name = preset.name
-        case let .activity(activity): name = activity.activityType.name
-        case .preMeal: name = LocalizedString("Pre-Meal", comment: "Garmin watch: Loop's pre-meal preset is running")
-        case .custom: name = custom
-        }
-        return name.isEmpty ? custom : name
-    }
 
     /// When `adjustment` ends; `nil` when open-ended, which LoopKit gives as `.distantFuture`.
     private static func end(of adjustment: TemporaryScheduleOverride) -> UInt64? {
