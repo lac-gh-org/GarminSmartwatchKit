@@ -3,10 +3,12 @@
 Draft, 2026-12-14.
 Nothing here is built.
 
-**Someone with cryptography experience should review this before boluses (part 5) are built.** The
-building blocks are standard. The way they are put together is new. Carbs, overrides and temp targets go
-ahead without that review. They rely on the test vectors, the simulated attacker test and the usual code
-review. One choice needs the closest look: only the phone learns whether the code was right (section 7.1).
+**Someone with cryptography experience must review this before signed commands are shared with anyone
+else:** before the first PR or release that turns them on for other people. Building and testing on one's own
+watch can go ahead before. Carbs and overrides aren't harmless: Trio can give insulin on its own (SMBs) for
+logged carbs, and a large override raises insulin too. The building blocks are standard. The way they are put
+together is new. One choice needs the closest look: only the phone learns whether the code was right
+(section 7.1).
 
 Part A is for everyone. Part B is for whoever builds or reviews it.
 
@@ -287,16 +289,17 @@ signatures over their whole length; in Swift with `HMAC.isValidAuthenticationCod
 | | What |
 |---|---|
 | First | A small test app on a real watch: Garmin's crypto against the vectors, byte order, time, background |
+| – | Building PRs 1 and 2, and testing on one's own watch, with the test vectors and the simulated attacker test |
+| – | **A review by someone with cryptography experience, before PR 1 or 2 is merged into a shared branch or released** |
 | 1 | Kit: pairing and signing, together with 4b. Main never accepts an unsigned command |
 | 2 | Trio App and Loop App: the same on the watch |
 | 3 | Later: signed glucose, before boluses (part 5) |
-| – | Before part 5: a review by someone with cryptography experience |
 
 The kit's maintainer decides whether 1 is split, and whether the key storage should use LoopKit's `KeychainManager`. Its default lets
 the key move to a new phone, so it would need its own setting.
 
-The description of PR 1 points to this design and asks for comments on the one unusual choice in 7.1:
-only the phone learns whether the code was right.
+The description of PR 1 points to this design, says who reviewed it and what came of it, and asks for comments
+on the one unusual choice in 7.1: only the phone learns whether the code was right.
 
 ## 11. Tests
 
