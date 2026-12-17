@@ -618,6 +618,51 @@ import Testing
             GarminWatchPreset(name: "Eat soon", isEnabled: false),
             GarminWatchPreset(name: "Walk", isEnabled: true)
         ])
+        #expect(presets.activeOverride == nil && presets.activeTempTarget == nil, "Listed, so not named apart")
+    }
+
+    private func adjustment(_ context: TemporaryScheduleOverride.Context, duration: TemporaryScheduleOverride.Duration = .indefinite) -> TemporaryScheduleOverride {
+        TemporaryScheduleOverride(
+            context: context,
+            settings: TemporaryPresetSettings(targetRange: nil, insulinNeedsScaleFactor: 1.2),
+            startDate: start,
+            duration: duration,
+            enactTrigger: .local,
+            syncIdentifier: UUID()
+        )
+    }
+
+    @Test("What runs but isn't a listed preset goes by name, so the watch can end it")
+    func unlistedRunning() async {
+        host.overrides = [preset("Sport", id: "sport")]
+        host.tempTargets = [preset("Walk", id: "walk")]
+        host.runningOverride = adjustment(.preMeal)
+        host.runningTempTarget = adjustment(.custom)
+
+        let presets = await processor.presets()
+        let anyMarked = presets.overridePresets.contains(where: \.isEnabled)
+        #expect(!anyMarked)
+        #expect(presets.activeOverride == "Pre-Meal")
+        #expect(presets.activeTempTarget == "Temp target")
+
+        host.runningOverride = adjustment(.custom)
+        #expect(await processor.presets().activeOverride == GarminRunningName.override(hostName: GarminSmartwatchManager.hostName))
+        host.runningOverride = running(preset("Old", id: "old"))
+        #expect(await processor.presets().activeOverride == "Old", "A preset no longer listed keeps its name")
+
+        host.runningOverride = running(preset("Sport", id: "sport"))
+        #expect(await processor.presets().activeOverride == nil, "Listed and marked instead")
+        host.runningOverride = nil
+        #expect(await processor.presets().activeOverride == nil)
+        host.runningOverride = adjustment(.preMeal, duration: .finite(60))
+        clock.advance(by: 60)
+        #expect(await processor.presets().activeOverride == nil, "Ended")
+    }
+
+    @Test("A custom override is a preset in Loop and an override elsewhere") func customOverrideName() {
+        #expect(GarminRunningName.override(hostName: "Loop") == "Preset")
+        #expect(GarminRunningName.override(hostName: "Trio") == "Override")
+        #expect(GarminRunningName.override(hostName: nil) == "Override")
     }
 
     @Test("Presets read with commands off, and report no temp targets for a host without them") func presetsWithoutTempTargets() async {

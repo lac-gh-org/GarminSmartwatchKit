@@ -38,6 +38,8 @@ enum GarminMessageKey {
     static let maxBolus = "maxBolus"
     static let maxCarbs = "maxCarbs"
     static let bolusIncrement = "bolusIncrement"
+    static let activeOverride = "activeOverride"
+    static let activeTempTarget = "activeTempTarget"
 
     static let isCommandAppActive = "active"
     static let commandApp = "owner"
@@ -161,14 +163,15 @@ enum GarminCommandEnvelope {
     }
 
     /// Lists every preset; `isEnabled` reports whether it is running now, not whether the watch
-    /// may start it. The switches and limits let the watch hide what the phone would refuse;
-    /// amounts go out as doubles in U and g.
+    /// may start it. A running one that isn't listed goes by name, only when there is one, so
+    /// the watch can offer to end it. The switches and limits let the watch hide what the phone
+    /// would refuse; amounts go out as doubles in U and g.
     static func presetsResponse(_ presets: GarminWatchCommandPresets) -> [String: Any] {
         let capabilities = presets.capabilities
         func list(_ presets: [GarminWatchPreset]) -> [[String: Any]] {
             presets.map { [GarminMessageKey.presetName: $0.name, GarminMessageKey.presetIsEnabled: $0.isEnabled] }
         }
-        return [
+        var response: [String: Any] = [
             GarminMessageKey.protocolVersion: protocolVersion,
             GarminMessageKey.request: Request.presets.rawValue,
             GarminMessageKey.overridePresets: list(presets.overridePresets),
@@ -179,6 +182,9 @@ enum GarminCommandEnvelope {
             GarminMessageKey.maxCarbs: NSDecimalNumber(decimal: capabilities.maxCarbs).doubleValue,
             GarminMessageKey.bolusIncrement: NSDecimalNumber(decimal: capabilities.bolusIncrement).doubleValue
         ]
+        if let name = presets.activeOverride { response[GarminMessageKey.activeOverride] = name }
+        if let name = presets.activeTempTarget { response[GarminMessageKey.activeTempTarget] = name }
+        return response
     }
 
     // MARK: - Payloads
