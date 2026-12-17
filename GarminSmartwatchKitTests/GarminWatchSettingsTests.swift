@@ -33,7 +33,7 @@ import Testing
         #expect(settings.watchApp == .complication)
         #expect(settings.isWatchAppEnabled)
         #expect(settings.isWatchfaceDataEnabled == false)
-        #expect(settings.datafields == [.trio])
+        #expect(settings.datafield == .trio)
         #expect(settings.primaryAttributeChoice == .sensRatio)
         #expect(settings.isCommandControlEnabled == false)
     }
@@ -61,7 +61,7 @@ import Testing
     func roundTrip() throws {
         var settings = GarminWatchSettings()
         settings.watchface = .swissalpine
-        settings.datafields = [.loopgraph, .trio]
+        settings.datafield = .loopgraph
         settings.isCommandControlEnabled = true
         settings.commandWatchID = UUID()
 

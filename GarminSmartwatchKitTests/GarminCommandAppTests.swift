@@ -166,13 +166,13 @@ import Testing
         manager.smartwatchManagerDelegate = host
     }
 
-    /// Both watches chosen, A the command watch, the Trio watchface, `watchApp` (`nil` for None) and no datafields.
+    /// Both watches chosen, A the command watch, the Trio watchface, `watchApp` (`nil` for None) and no datafield.
     private func start(_ watchApp: GarminWatchApp? = .watchControls, commands: Bool = true) async {
         change {
             $0.watchface = .trio
             if let watchApp { $0.watchApp = watchApp }
             $0.isWatchAppEnabled = watchApp != nil
-            $0.datafields = []
+            $0.datafield = .none
         }
         manager.updateDeviceList([deviceA, deviceB])
         change {
