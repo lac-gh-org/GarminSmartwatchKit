@@ -57,25 +57,25 @@ final class GarminSettingsModel: ObservableObject {
     }
 }
 
-/// The info button's sheet in the commands section.
-private struct GarminCommandsHelpView: View {
+/// An info button's sheet: one card of short paragraphs.
+private struct GarminHelpView: View {
+    let title: String
+    let paragraphs: [String]
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(LocalizedString("The watch can log carbs and start or stop presets. It can never give a bolus.", comment: "Garmin commands help: what it can do"))
-                    Text(LocalizedString("Only the Command Watch can send commands, from one app on it. Anyone wearing that watch can use them. Your other watches still show glucose.", comment: "Garmin commands help: the command watch"))
-                    Text(String(format: LocalizedString("%@'s own limits still apply, such as the maximum carb entry.", comment: "Garmin commands help: limits (the app's name)"), GarminSmartwatchManager.hostName))
+                    ForEach(paragraphs, id: \.self) { Text($0) }
                 }
             }
         }
-        .navigationTitle(LocalizedString("Watch Commands", comment: "Garmin commands help: title"))
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button(LocalizedString("Done", comment: "Garmin commands help: close")) { dismiss() }
+                Button(LocalizedString("Done", comment: "Garmin help: close")) { dismiss() }
             }
         }
     }
@@ -110,8 +110,9 @@ struct GarminSettingsView: View {
 
             devicesSection
             watchfaceSection
-            watchAppSection
             datafieldSection
+            // Right above Commands: the chosen watch app is the one that sends them.
+            watchAppSection
             commandsSection
             // Only what the chosen watchface, watch app and datafields read.
             if !content.isDisjoint(with: [.attributes, .colorScheme]) {
@@ -231,10 +232,14 @@ struct GarminSettingsView: View {
                 Text(LocalizedString("None", comment: "Garmin settings: no watch app")).tag(GarminWatchApp?.none)
                 ForEach(GarminWatchApp.allCases) { Text($0.displayName).tag(GarminWatchApp?.some($0)) }
             }
+            SettingDescription(text: Text(LocalizedString("One app at a time, alongside any watchface.", comment: "Garmin settings: watch app description"))) {
+                GarminHelpView(title: LocalizedString("Watch App", comment: "Garmin watch app help: title"), paragraphs: [
+                    LocalizedString("Complication puts the values in any watchface's complications. Trio-WatchControls has a glance.", comment: "Garmin watch app help: Complication and Trio-WatchControls"),
+                    String(format: LocalizedString("Only the app chosen here can send commands to %@. Sending to a watchface as well may use more battery.", comment: "Garmin watch app help: commands and battery (the app's name)"), GarminSmartwatchManager.hostName)
+                ])
+            }
         } header: {
             Text(LocalizedString("Watch App", comment: "Garmin settings: watch app section"))
-        } footer: {
-            Text(LocalizedString("Complication puts the values in any watchface's complications. Trio-WatchControls has a glance. Each works with any watchface, and only the one chosen here can send commands.", comment: "Garmin settings: watch app footer"))
         }
     }
 
@@ -244,10 +249,17 @@ struct GarminSettingsView: View {
                 Text(LocalizedString("None", comment: "Garmin settings: no datafield")).tag(GarminDatafield.none)
                 ForEach(GarminDatafield.selectableCases) { Text($0.displayName).tag($0) }
             }
+            SettingDescription(text: Text(LocalizedString("The datafield you use in activities.", comment: "Garmin settings: datafield description"))) {
+                GarminHelpView(
+                    title: LocalizedString("Datafield", comment: "Garmin datafield help: title"),
+                    paragraphs: [
+                        LocalizedString("Choose one datafield, or none. Two on the same activity would record every value twice.", comment: "Garmin datafield help: one at a time"),
+                        LocalizedString("LoopGraph isn't in the Connect IQ store: build it from its source and install it on the watch yourself.", comment: "Garmin datafield help: LoopGraph")
+                    ]
+                )
+            }
         } header: {
             Text(LocalizedString("Datafield", comment: "Garmin settings: datafield section"))
-        } footer: {
-            Text(LocalizedString("Choose the datafield you use in activities on the watch, or none. One at a time: two on the same activity would record each value twice. LoopGraph isn't in the Connect IQ store: build it from its source and install it on the watch yourself.", comment: "Garmin settings: datafield footer"))
         }
     }
 
@@ -273,10 +285,6 @@ struct GarminSettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(.red)
                 }
-                LabeledContent(
-                    LocalizedString("Command App", comment: "Garmin settings: the one watch app that may send commands"),
-                    value: GarminCommandApp(model.settings).displayName
-                )
                 if GarminCommandApp(model.settings) == .none {
                     Text(LocalizedString("No app can send commands until you choose a Watch App above.", comment: "Garmin settings: no command app"))
                         .font(.footnote)
@@ -284,7 +292,14 @@ struct GarminSettingsView: View {
                 }
             }
             SettingDescription(text: Text(LocalizedString("Log carbs and start or stop presets from one Garmin watch.", comment: "Garmin settings: commands description"))) {
-                GarminCommandsHelpView()
+                GarminHelpView(
+                    title: LocalizedString("Watch Commands", comment: "Garmin commands help: title"),
+                    paragraphs: [
+                        LocalizedString("The watch can log carbs and start or stop presets. It can never give a bolus.", comment: "Garmin commands help: what it can do"),
+                        LocalizedString("Only the Command Watch can send commands, from the Watch App chosen above. Anyone wearing that watch can use them. Your other watches still show glucose.", comment: "Garmin commands help: the command watch and app"),
+                        String(format: LocalizedString("%@'s own limits still apply, such as the maximum carb entry.", comment: "Garmin commands help: limits (the app's name)"), GarminSmartwatchManager.hostName)
+                    ]
+                )
             }
         } header: {
             Text(LocalizedString("Commands", comment: "Garmin settings: commands section"))
