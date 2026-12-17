@@ -632,9 +632,8 @@ extension GarminWatchState {
     /// The keys of the optional parts of the payload, all on the first entry.
     static func keys(for content: GarminPayloadContent) -> Set<String> {
         var keys: [CodingKeys] = []
-        if content.contains(.attributes) {
-            keys += [.displayPrimaryAttributeChoice, .displaySecondaryAttributeChoice]
-        }
+        if content.contains(.primaryAttribute) { keys.append(.displayPrimaryAttributeChoice) }
+        if content.contains(.secondaryAttribute) { keys.append(.displaySecondaryAttributeChoice) }
         if content.contains(.colorScheme) { keys.append(.glucoseColorScheme) }
         if content.contains(.forecast) { keys += [.forecastDate, .forecastLow, .forecastHigh] }
         if content.contains(.timeInRange) { keys += [.tirLow, .tirInRange, .tirHigh] }

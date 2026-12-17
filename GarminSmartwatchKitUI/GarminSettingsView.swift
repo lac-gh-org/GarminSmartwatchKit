@@ -114,7 +114,7 @@ struct GarminSettingsView: View {
             datafieldsSection
             commandsSection
             // Only what the chosen watchface, watch app and datafields read.
-            if content.contains(.attributes) || showsGlucoseColors {
+            if !content.isDisjoint(with: .attributes) || showsGlucoseColors {
                 displaySection
             }
             if content.contains(.timeInRange) {
@@ -339,10 +339,12 @@ struct GarminSettingsView: View {
     /// Each setting shows only when a chosen app reads it; a hidden one keeps its value.
     private var displaySection: some View {
         Section {
-            if content.contains(.attributes) {
+            if content.contains(.primaryAttribute) {
                 Picker(LocalizedString("Primary Value", comment: "Garmin settings: primary attribute"), selection: $model.settings.primaryAttributeChoice) {
                     ForEach(GarminPrimaryAttributeChoice.allCases) { Text($0.displayName).tag($0) }
                 }
+            }
+            if content.contains(.secondaryAttribute) {
                 Picker(LocalizedString("Secondary Value", comment: "Garmin settings: secondary attribute"), selection: $model.settings.secondaryAttributeChoice) {
                     ForEach(GarminSecondaryAttributeChoice.allCases) { Text($0.displayName).tag($0) }
                 }
@@ -355,27 +357,41 @@ struct GarminSettingsView: View {
         } header: {
             Text(LocalizedString("Display", comment: "Garmin settings: display section"))
         } footer: {
-            if content.contains(.attributes) {
-                Text(String(
-                    format: LocalizedString("Primary and Secondary Value show on %@.", comment: "Garmin settings: display footer, the watch apps that show them"),
-                    ListFormatter.localizedString(byJoining: attributeApps)
-                ))
+            if !content.isDisjoint(with: .attributes) {
+                Text(attributesFooter)
             }
         }
     }
 
-    /// The chosen watchface, watch app and datafields that show the Primary and Secondary Value.
-    private var attributeApps: [String] {
+    /// Who shows the values: one sentence when the same apps show both, else one each.
+    private var attributesFooter: String {
+        let primary = ListFormatter.localizedString(byJoining: apps(showing: .primaryAttribute))
+        let secondary = ListFormatter.localizedString(byJoining: apps(showing: .secondaryAttribute))
+        if primary == secondary {
+            return String(format: LocalizedString("Primary and Secondary Value show on %@.", comment: "Garmin settings: display footer, the watch apps that show them"), primary)
+        }
+        var lines: [String] = []
+        if !primary.isEmpty {
+            lines.append(String(format: LocalizedString("Primary Value shows on %@.", comment: "Garmin settings: display footer, the watch apps that show the primary value"), primary))
+        }
+        if !secondary.isEmpty {
+            lines.append(String(format: LocalizedString("Secondary Value shows on %@.", comment: "Garmin settings: display footer, the watch apps that show the secondary value"), secondary))
+        }
+        return lines.joined(separator: " ")
+    }
+
+    /// The chosen watchface, watch app and datafields that read `part`.
+    private func apps(showing part: GarminPayloadContent) -> [String] {
         var apps: [String] = []
         let watchface = model.settings.watchface
-        if watchface.payloadContent.contains(.attributes) {
+        if watchface.payloadContent.contains(part) {
             apps.append(String(format: LocalizedString("%@ (watchface)", comment: "Garmin settings: a watchface in the display footer"), watchface.displayName))
         }
         let watchApp = model.settings.watchApp
-        if model.settings.isWatchAppEnabled, watchApp.payloadContent.contains(.attributes) {
+        if model.settings.isWatchAppEnabled, watchApp.payloadContent.contains(part) {
             apps.append(String(format: LocalizedString("%@ (watch app)", comment: "Garmin settings: a watch app in the display footer"), watchApp.displayName))
         }
-        for datafield in model.settings.datafields where datafield.payloadContent.contains(.attributes) {
+        for datafield in model.settings.datafields where datafield.payloadContent.contains(part) {
             apps.append(String(format: LocalizedString("%@ (datafield)", comment: "Garmin settings: a datafield in the display footer"), datafield.displayName))
         }
         return apps

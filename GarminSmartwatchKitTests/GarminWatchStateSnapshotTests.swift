@@ -820,8 +820,10 @@ import Testing
         for watchface in GarminWatchface.allCases {
             #expect(watchface.payloadContent == [.attributes, .colorScheme])
         }
-        #expect(GarminWatchApp.trioApp.payloadContent == [.colorScheme, .forecast, .timeInRange, .running])
+        #expect(GarminWatchApp.trioApp.payloadContent == [.primaryAttribute, .colorScheme, .forecast, .timeInRange, .running], "The Primary Value only")
         #expect(GarminWatchApp.loopApp.payloadContent == [.forecast, .timeInRange, .running], "It draws only Loop's colors")
+        #expect(GarminWatchState.keys(for: .primaryAttribute) == ["displayPrimaryAttributeChoice"])
+        #expect(GarminWatchState.keys(for: .secondaryAttribute) == ["displaySecondaryAttributeChoice"])
         #expect(GarminWatchApp.complication.payloadContent == [.attributes, .colorScheme])
         #expect(GarminWatchApp.watchControls.payloadContent == [.attributes, .colorScheme])
         #expect(GarminDatafield.trio.payloadContent == .attributes)
@@ -950,10 +952,10 @@ import Testing
         }
     }
 
-    @MainActor @Test("The watchface and the watch app get data independently, each only what it reads") func watchfaceAndWatchApp() throws {
+    @MainActor @Test("The watchface and the watch app get data independently, each only what it reads; Trio App gets the Primary Value only") func watchfaceAndWatchApp() throws {
         let watchface = try #require(GarminWatchface.swissalpine.watchfaceUUID)
         let watchApp = try #require(GarminWatchApp.trioApp.appUUID)
-        let state: [[String: Any]] = [["sgv": 120, "displayPrimaryAttributeChoice": "cob", "glucoseColorScheme": "static", "tirLow": 5]]
+        let state: [[String: Any]] = [["sgv": 120, "displayPrimaryAttributeChoice": "cob", "displaySecondaryAttributeChoice": "tbr", "glucoseColorScheme": "static", "tirLow": 5]]
         let data = try JSONSerialization.data(withJSONObject: state)
         for (sendsToWatchface, isOn) in [(true, true), (true, false), (false, true), (false, false)] {
             let spy = SpyConnectIQClient()
@@ -968,8 +970,8 @@ import Testing
                 let message = spy.sent.first(where: { $0.appUUID == uuid })?.message as? [[String: Any]]
                 return Set(message?.first?.keys.map { $0 } ?? [])
             }
-            let watchfaceKeys: Set<String> = sendsToWatchface ? ["sgv", "displayPrimaryAttributeChoice", "glucoseColorScheme"] : []
-            let watchAppKeys: Set<String> = isOn ? ["sgv", "glucoseColorScheme", "tirLow"] : []
+            let watchfaceKeys: Set<String> = sendsToWatchface ? ["sgv", "displayPrimaryAttributeChoice", "displaySecondaryAttributeChoice", "glucoseColorScheme"] : []
+            let watchAppKeys: Set<String> = isOn ? ["sgv", "displayPrimaryAttributeChoice", "glucoseColorScheme", "tirLow"] : []
             #expect(keys(sentTo: watchface) == watchfaceKeys)
             #expect(keys(sentTo: watchApp) == watchAppKeys)
         }

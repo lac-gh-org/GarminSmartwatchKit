@@ -144,8 +144,12 @@ public struct GarminPayloadContent: OptionSet, Hashable, Sendable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
 
-    /// The Primary and Secondary Value choices.
-    public static let attributes = GarminPayloadContent(rawValue: 1 << 0)
+    /// The Primary Value choice.
+    public static let primaryAttribute = GarminPayloadContent(rawValue: 1 << 0)
+    /// The Secondary Value choice.
+    public static let secondaryAttribute = GarminPayloadContent(rawValue: 1 << 5)
+    /// Both: what every app that reads one reads, except Trio App.
+    public static let attributes: GarminPayloadContent = [.primaryAttribute, .secondaryAttribute]
     /// The Glucose Colors choice.
     public static let colorScheme = GarminPayloadContent(rawValue: 1 << 1)
     /// The forecast cone.
@@ -275,11 +279,11 @@ public enum GarminWatchApp: String, CaseIterable, Identifiable, Codable, Hashabl
         }
     }
 
-    /// What the app reads beyond the values every app shows. Loop App draws only Loop's
-    /// colors, so it doesn't read Glucose Colors.
+    /// What the app reads beyond the values every app shows. Trio App shows the Primary Value
+    /// only; Loop App neither, and draws only Loop's colors, so it doesn't read Glucose Colors.
     public var payloadContent: GarminPayloadContent {
         switch self {
-        case .trioApp: return [.colorScheme, .forecast, .timeInRange, .running]
+        case .trioApp: return [.primaryAttribute, .colorScheme, .forecast, .timeInRange, .running]
         case .loopApp: return [.forecast, .timeInRange, .running]
         case .complication, .watchControls: return [.attributes, .colorScheme]
         }
