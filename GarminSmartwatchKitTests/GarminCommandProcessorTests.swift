@@ -702,7 +702,8 @@ import Testing
         host.runningTempTarget = adjustment(.custom)
 
         let presets = await processor.presets()
-        #expect(!presets.overridePresets.contains(where: \.isEnabled))
+        let anyMarked = presets.overridePresets.contains(where: \.isEnabled)
+        #expect(!anyMarked)
         #expect(presets.activeOverride == "Pre-Meal")
         #expect(presets.activeTempTarget == "Temp target")
 
