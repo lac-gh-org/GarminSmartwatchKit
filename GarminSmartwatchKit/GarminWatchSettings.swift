@@ -235,7 +235,7 @@ public enum GarminWatchface: String, CaseIterable, Identifiable, Codable, Hashab
 public enum GarminWatchApp: String, CaseIterable, Identifiable, Codable, Hashable, Sendable {
     public var id: String { rawValue }
 
-    /// Sideloaded (lac-gh-org/GarminSmartwatchApp), with a graph and a glance, in Trio's look.
+    /// Sideloaded (lac-gh-org/GarminWatchAID), with a graph and a glance, in Trio's look.
     /// Never for a Loop host.
     case trioApp
     /// The same app in Loop's look. Never for a Trio host.

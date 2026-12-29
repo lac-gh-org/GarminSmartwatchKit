@@ -306,7 +306,7 @@ the connection are the same for every command app.
   command app and command watch, and can't see each other's. The host check keeps Trio WatchAID
   from Loop and Loop WatchAID from Trio, but Complication and WatchControls fit either. Turn
   commands on in only one of them.
-- **Watch apps (`GarminSmartwatchApp`)**: carb, override and temp target screens with
+- **Watch apps (`GarminWatchAID`)**: carb, override and temp target screens with
   a confirm step (below), in the shared code, sending the v1 message format from part 3 and
   showing the phone's answer. Built on the branch `watch-commands` (2e51548, cce11a3,
   c533694), simulator only; into `main` once the test on the fenix goes well.
@@ -343,7 +343,7 @@ As close to each project's Apple Watch app as a button-first watch allows. Apart
 commands menu above, none of this waits for part 4. Mockups, on the user's computer only:
 `button-first.png` and `loop-two-screens.png` in `GarminSmartwatchApp/bin/bauble-mockup`.
 
-**Trio WatchAID: built** (2026-12-12, `GarminSmartwatchApp` b8259d6 to 0775ba7). Watch app only;
+**Trio WatchAID: built** (2026-12-12, `GarminWatchAID` b8259d6 to 0775ba7). Watch app only;
 the phone already sends what it needs. The mockup's details gave way to these:
 
 - **Screen 1, the bauble:** Trio's gradient ring and trend triangle, with the glucose
@@ -361,7 +361,7 @@ the phone already sends what it needs. The mockup's details gave way to these:
   phone shows the rate and button-first watches leave that spot empty. While an override or
   temp target runs, its name is there instead, purple or green as in Trio. The same on every
   watch. Left out where it would crowd the smallest screens. No basal on the graph screen.
-  Built (`GarminSmartwatchApp` 38d19ef, 096cc63).
+  Built (`GarminWatchAID` 38d19ef, 096cc63).
 - Up and down, or a swipe, switch screens. No page indicator: Garmin's own is a bar the
   user doesn't want. A reading stays stale at 12 minutes.
 - **Both apps and their glances:** IOB, COB, basal and the forecast go stale at each host's
