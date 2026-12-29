@@ -252,7 +252,7 @@ import Testing
         #expect(states[36].date == milliseconds(minutesAgo: 180))
     }
 
-    @Test("Trio App and Loop App get every reading in the host's 3 h, and only 5 minutes apart from a 1-minute CGM", arguments: [GarminWatchApp.trioApp, .loopApp])
+    @Test("Trio WatchAID and Loop WatchAID get every reading in the host's 3 h, and only 5 minutes apart from a 1-minute CGM", arguments: [GarminWatchApp.trioApp, .loopApp])
     func hostAppHistory(app: GarminWatchApp) {
         var appOptions = options
         appOptions.historySpan = app.historySpan
@@ -410,7 +410,7 @@ import Testing
         #expect(states(override: adjustment(preset("Sport"))) == versions[1], "Reading the same one again changes nothing")
     }
 
-    @Test("Only Trio App and Loop App get what is running") func runningOnlyToWatchApps() throws {
+    @Test("Only Trio WatchAID and Loop WatchAID get what is running") func runningOnlyToWatchApps() throws {
         let all = GarminWatchface.allCases.map(GarminChosenApp.watchface)
             + GarminWatchApp.allCases.map(GarminChosenApp.watchApp)
             + GarminDatafield.allCases.map(GarminChosenApp.datafield)
@@ -822,7 +822,7 @@ import Testing
         // Send to Watchface off only while switching: the watchface still counts.
         settings.isWatchfaceDataEnabled = false
         #expect(settings.payloadContent == [.attributes, .colorScheme])
-        // Of the watch apps, only Trio App and Loop App read the forecast, the time in range and what is running.
+        // Of the watch apps, only Trio WatchAID and Loop WatchAID read the forecast, the time in range and what is running.
         #expect(settings.payloadContent.isDisjoint(with: [.forecast, .timeInRange, .running]))
         settings.isWatchAppEnabled = true
         #expect(settings.payloadContent == .all, "The watch app counts next to the watchface")
@@ -830,13 +830,13 @@ import Testing
         #expect(settings.payloadContent == [.attributes, .colorScheme], "Not while it's off")
     }
 
-    // MARK: - Trio App and Loop App
+    // MARK: - Trio WatchAID and Loop WatchAID
 
-    @Test("Trio App and Loop App have their own app ID and name, and the same delivery settings") func hostApps() {
+    @Test("Trio WatchAID and Loop WatchAID have their own app ID and name, and the same delivery settings") func hostApps() {
         #expect(GarminWatchApp.trioApp.appUUID == UUID(uuidString: "fbab5ed8-4aa6-4f53-8fb5-732660aa2e34"))
         #expect(GarminWatchApp.loopApp.appUUID == UUID(uuidString: "9004da04-2458-4440-820d-cb3b073160a0"))
-        #expect(GarminWatchApp.trioApp.displayName == "Trio App")
-        #expect(GarminWatchApp.loopApp.displayName == "Loop App")
+        #expect(GarminWatchApp.trioApp.displayName == "Trio WatchAID")
+        #expect(GarminWatchApp.loopApp.displayName == "Loop WatchAID")
         for app in [GarminWatchApp.trioApp, .loopApp] {
             #expect(app.historySpan == 4 * 60 * 60)
             #expect(app.maxEntries == nil)
@@ -865,7 +865,7 @@ import Testing
         #expect(GarminHost(name: name) == expected)
     }
 
-    @Test("A host has only its own of Trio App and Loop App, an unknown host both; Complication and WatchControls fit all. None is a watchface") func selectableWatchApps() {
+    @Test("A host has only its own of Trio WatchAID and Loop WatchAID, an unknown host both; Complication and WatchControls fit all. None is a watchface") func selectableWatchApps() {
         #expect(GarminWatchApp.selectableCases(on: .trio) == [.trioApp, .complication, .watchControls])
         #expect(GarminWatchApp.selectableCases(on: .loop) == [.loopApp, .complication, .watchControls])
         #expect(GarminWatchApp.selectableCases(on: .unknown) == [.trioApp, .loopApp, .complication, .watchControls])
@@ -937,7 +937,7 @@ import Testing
         }
     }
 
-    @MainActor @Test("The watchface and the watch app get data independently, each only what it reads; Trio App gets the Primary Value only") func watchfaceAndWatchApp() throws {
+    @MainActor @Test("The watchface and the watch app get data independently, each only what it reads; Trio WatchAID gets the Primary Value only") func watchfaceAndWatchApp() throws {
         let watchface = try #require(GarminWatchface.swissalpine.watchfaceUUID)
         let watchApp = try #require(GarminWatchApp.trioApp.appUUID)
         let state: [[String: Any]] = [["sgv": 120, "displayPrimaryAttributeChoice": "cob", "displaySecondaryAttributeChoice": "tbr", "glucoseColorScheme": "static", "tirLow": 5]]
@@ -1015,7 +1015,7 @@ import Testing
         #expect(settings.isWatchfaceDataEnabled == false)
     }
 
-    /// The choice that was one app for both hosts, before Trio App and Loop App.
+    /// The choice that was one app for both hosts, before Trio WatchAID and Loop WatchAID.
     @Test("Settings saved with the old single app load: the default watchface, the rest kept") func settingsOldApp() throws {
         let saved = Data(#"{"watchface":"watchAID","datafields":["swissalpine","loopgraph"],"primaryAttributeChoice":"isf","secondaryAttributeChoice":"eventualBG","glucoseColorScheme":"dynamic","isWatchfaceDataEnabled":false,"isTimeInRangeEnabled":false,"timeInRangePeriod":"past24Hours","timeInRangeTarget":"extended"}"#.utf8)
         let settings = try JSONDecoder().decode(GarminWatchSettings.self, from: saved)

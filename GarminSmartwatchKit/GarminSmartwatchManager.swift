@@ -821,7 +821,7 @@ public final class GarminSmartwatchManager: NSObject {
 
     /// Another phone app may have told Complication or WatchControls to stand down, which freezes its
     /// glucose, and the plugin can't know. So the one that gets data is woken once per launch on every
-    /// watch, even when it may not send commands. Trio App and Loop App never stand down.
+    /// watch, even when it may not send commands. Trio WatchAID and Loop WatchAID never stand down.
     private func wakeCommandApps() {
         guard !isDeleted else { return }
         for app in watchApps {

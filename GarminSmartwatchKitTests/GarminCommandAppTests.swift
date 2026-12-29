@@ -57,7 +57,7 @@ import Testing
         #expect(GarminCommandApp.appUUIDs == Set(GarminWatchApp.allCases.compactMap(\.appUUID)))
     }
 
-    @Test("Trio App and Loop App are the command app only on their own host, or either on an unknown one")
+    @Test("Trio WatchAID and Loop WatchAID are the command app only on their own host, or either on an unknown one")
     func hostApps() {
         for (watchApp, expected, fitting, other) in [
             (GarminWatchApp.trioApp, GarminCommandApp.trioApp, GarminHost.trio, GarminHost.loop),
@@ -788,10 +788,10 @@ import Testing
     private var state: Data { Data(#"[{"sgv":120,"direction":"Flat"}]"#.utf8) }
 }
 
-// MARK: - Trio App and Loop App
+// MARK: - Trio WatchAID and Loop WatchAID
 
-/// Trio App in Trio and Loop App in Loop as the command app, on one watch.
-@MainActor @Suite("Garmin commands from Trio App and Loop App", .serialized) struct GarminWatchAppCommandTests {
+/// Trio WatchAID in Trio and Loop WatchAID in Loop as the command app, on one watch.
+@MainActor @Suite("Garmin commands from Trio WatchAID and Loop WatchAID", .serialized) struct GarminWatchAppCommandTests {
     @MainActor private struct Rig {
         let manager: GarminSmartwatchManager
         let spy = SpyConnectIQClient()
@@ -845,7 +845,7 @@ import Testing
     }
 
     private func sendCarbs(_ rig: Rig, from appUUID: UUID) async {
-        // As Trio App and Loop App send it: lowercase ID, and the time in whole seconds.
+        // As Trio WatchAID and Loop WatchAID send it: lowercase ID, and the time in whole seconds.
         let message: [String: Any] = [
             "v": 1, "req": "command", "requestId": UUID().uuidString.lowercased(),
             "date": NSNumber(value: Int64(Date().timeIntervalSince1970) * 1000),
@@ -942,7 +942,7 @@ import Testing
         #expect(rig.spy.sent.contains { $0.appUUID == rig.appUUID && $0.message is [[String: Any]] })
     }
 
-    @Test("Trio App and Loop App are never woken: they never stand down", arguments: [GarminHost.trio, .loop])
+    @Test("Trio WatchAID and Loop WatchAID are never woken: they never stand down", arguments: [GarminHost.trio, .loop])
     func noWakeUp(host: GarminHost) async throws {
         let rig = try await start(host)
         rig.manager.broadcastWatchStateData(Data(#"[{"sgv":120,"direction":"Flat"}]"#.utf8))

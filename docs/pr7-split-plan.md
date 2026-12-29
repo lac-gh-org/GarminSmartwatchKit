@@ -209,7 +209,7 @@ copied.
   it: an app that may not send commands gets the preset list with `isCommandControlEnabled`
   off and empty lists. `active: true` only where an app stood down earlier has to be woken.
   This replaces the stand-down described above and below; the phone still accepts commands
-  only from the one app on the one watch. Trio App and Loop App read whether commands are
+  only from the one app on the one watch. Trio WatchAID and Loop WatchAID read whether commands are
   on from that list.
 - `settingsWillChange` before new settings are stored, `revokeAll` on delete.
 - **One command watch**, new, not in #7, which accepts the command app from every chosen
@@ -260,7 +260,7 @@ need it too, as they can also lead to extra insulin.
 - **Design before code**, shown to ps2 and dabear. Whether it goes into 4b's PR or one of
   its own is dabear's call, but main never accepts an unsigned command.
 - mountrcg's two apps can't send commands until they support it, so tell him early. Until
-  then Trio App and Loop App are the only ones that can: the PR that adds them, display
+  then Trio WatchAID and Loop WatchAID are the only ones that can: the PR that adds them, display
   only, can go to dabear before 4b.
 - The test on a watch goes ahead without it. Commands off again afterwards,
   and no release with commands before this is in.
@@ -282,16 +282,16 @@ can't change that text.
   be out before Loop users get commands. Say so in 4b's PR.
 - Until then, testing with Loop shows "Trio" on the watch.
 
-### After 4b: commands in Trio App and Loop App (fork only)
+### After 4b: commands in Trio WatchAID and Loop WatchAID (fork only)
 
 The user's own command apps, in the look already refined. 4a and 4b name only
 Complication and WatchControls because dabear's main has neither app; the checks and
 the connection are the same for every command app.
 
 - **Tested in one Trio build** (2026-12-14): the merge of 4b and the two apps as command
-  apps go in together, as two commits, so the settings can switch between Trio App,
+  apps go in together, as two commits, so the settings can switch between Trio WatchAID,
   Complication and WatchControls.
-- **Kit, on `trio-app`** once 4b is merged there: Trio App and Loop App as
+- **Kit, on `trio-app`** once 4b is merged there: Trio WatchAID and Loop WatchAID as
   `GarminCommandApp` cases, with their IDs in `appUUIDs`, and tests. The Watch App
   setting (0aa1398) decides: `watchApp` can be the command app while `isWatchAppEnabled`
   is on. Commands are only accepted from the app that fits the host (`GarminHost`); an
@@ -303,8 +303,8 @@ the connection are the same for every command app.
   the watchface, then WatchControls. Extend 4a's test over every combination to the Watch
   App setting and the hosts: never more than one. The settings show which app it is.
 - **What the kit can't enforce:** Trio and Loop on the same phone each have their own
-  command app and command watch, and can't see each other's. The host check keeps Trio App
-  from Loop and Loop App from Trio, but Complication and WatchControls fit either. Turn
+  command app and command watch, and can't see each other's. The host check keeps Trio WatchAID
+  from Loop and Loop WatchAID from Trio, but Complication and WatchControls fit either. Turn
   commands on in only one of them.
 - **Watch apps (`GarminSmartwatchApp`)**: carb, override and temp target screens with
   a confirm step (below), in the shared code, sending the v1 message format from part 3 and
@@ -333,17 +333,17 @@ the connection are the same for every command app.
 - Bolus waits for part 5, as everywhere.
 - To dabear's main only once the two apps are there.
 
-Test on the watch as in 4b, Trio App with Trio and Loop App with Loop. Also check that
+Test on the watch as in 4b, Trio WatchAID with Trio and Loop WatchAID with Loop. Also check that
 WatchControls and Complication are refused while one of them is the command app, and
 that each host refuses the other host's app.
 
-## Screens of Trio App and Loop App (fork only, designed 2026-12-12)
+## Screens of Trio WatchAID and Loop WatchAID (fork only, designed 2026-12-12)
 
 As close to each project's Apple Watch app as a button-first watch allows. Apart from the
 commands menu above, none of this waits for part 4. Mockups, on the user's computer only:
 `button-first.png` and `loop-two-screens.png` in `GarminSmartwatchApp/bin/bauble-mockup`.
 
-**Trio App: built** (2026-12-12, `GarminSmartwatchApp` b8259d6 to 0775ba7). Watch app only;
+**Trio WatchAID: built** (2026-12-12, `GarminSmartwatchApp` b8259d6 to 0775ba7). Watch app only;
 the phone already sends what it needs. The mockup's details gave way to these:
 
 - **Screen 1, the bauble:** Trio's gradient ring and trend triangle, with the glucose
@@ -374,22 +374,22 @@ the simulator, both glances with the new limits.
 the running override, temp target or Loop preset in the status message, so it shows with
 commands off too, and on every watch. It gives the watch nothing to act with.
 
-- First status entry, only to Trio App and Loop App: `override` and `tempTarget` (the
+- First status entry, only to Trio WatchAID and Loop WatchAID: `override` and `tempTarget` (the
   names; left out when none runs) with `overrideEnd` and `tempTargetEnd` (milliseconds;
   left out when open-ended). One not started from a preset is "Override" (in Loop "Preset")
   or "Temp target". In the kit since f212213.
 - The watch drops a name at its end time, even away from the phone, and treats it as old
   when IOB and COB are.
 - Kit on `trio-app`, mostly `GarminWatchState.swift`, which 4b doesn't touch. Trio and Loop
-  need no change. Loop App only reads it for now and shows it with its new main screen.
+  need no change. Loop WatchAID only reads it for now and shows it with its new main screen.
 
 Later, each needing a kit change: the user's own low and high limits (the watch uses 70 and
 180), and IOB with two decimals for Trio (`formattedIOB` rounds to 0.1).
 
 Each app follows its own host's timings and details, and its Apple Watch app where it can.
 
-**Loop App, next:** once Loop on the phone has the new kit, so it can be tested.
-Two screens as well, switched as in Trio App, in the shared code: with everything below on
+**Loop WatchAID, next:** once Loop on the phone has the new kit, so it can be tested.
+Two screens as well, switched as in Trio WatchAID, in the shared code: with everything below on
 one screen it was too crowded.
 
 - **Screen 1, the main screen:** Loop's circle, a big glucose number and the trend arrow
@@ -402,8 +402,8 @@ one screen it was too crowded.
 - **Predicted glucose** ("→ 105"), from `eventualBG`, already sent. If the arrow reads as
   a trend on the watch: "Eventually 105".
 - **The running preset** under IOB and COB (decided 2026-12-13), display only, as the
-  names in Trio App.
-- **Screen 2, the graph:** as Trio App's, in Loop's look as now (dots, dashed forecast,
+  names in Trio WatchAID.
+- **Screen 2, the graph:** as Trio WatchAID's, in Loop's look as now (dots, dashed forecast,
   target band), without 180 and 70 beside it. No circle, IOB or COB. Perhaps 1 h back and 1 h
   ahead to start with, as Loop's, instead of 2 h and 1 h.
 - No basal on either screen, as Loop's Apple Watch app never shows a rate; the glance

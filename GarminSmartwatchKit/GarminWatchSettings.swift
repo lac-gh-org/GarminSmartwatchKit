@@ -117,7 +117,7 @@ public enum GarminTimeInRangeTarget: String, CaseIterable, Identifiable, Codable
 // MARK: - Host
 
 /// The app the plugin runs in, told by its name: nothing the host exposes says which
-/// one it is. Trio App and Loop App each belong to one of them.
+/// one it is. Trio WatchAID and Loop WatchAID each belong to one of them.
 public enum GarminHost: Equatable, Sendable {
     case loop
     case trio
@@ -148,7 +148,7 @@ public struct GarminPayloadContent: OptionSet, Hashable, Sendable {
     public static let primaryAttribute = GarminPayloadContent(rawValue: 1 << 0)
     /// The Secondary Value choice.
     public static let secondaryAttribute = GarminPayloadContent(rawValue: 1 << 5)
-    /// Both: what every app that reads one reads, except Trio App.
+    /// Both: what every app that reads one reads, except Trio WatchAID.
     public static let attributes: GarminPayloadContent = [.primaryAttribute, .secondaryAttribute]
     /// The Glucose Colors choice.
     public static let colorScheme = GarminPayloadContent(rawValue: 1 << 1)
@@ -262,14 +262,14 @@ public enum GarminWatchApp: String, CaseIterable, Identifiable, Codable, Hashabl
 
     public var displayName: String {
         switch self {
-        case .trioApp: return LocalizedString("Trio App", comment: "Garmin watch app: Trio App, for Trio")
-        case .loopApp: return LocalizedString("Loop App", comment: "Garmin watch app: Loop App, for Loop")
+        case .trioApp: return LocalizedString("Trio WatchAID", comment: "Garmin watch app: Trio WatchAID, for Trio")
+        case .loopApp: return LocalizedString("Loop WatchAID", comment: "Garmin watch app: Loop WatchAID, for Loop")
         case .complication: return LocalizedString("Complication", comment: "Garmin watch app: complications")
         case .watchControls: return "Trio-WatchControls"
         }
     }
 
-    /// Trio App and Loop App aren't in the Connect IQ store: the user installs them.
+    /// Trio WatchAID and Loop WatchAID aren't in the Connect IQ store: the user installs them.
     public var appUUID: UUID? {
         switch self {
         case .trioApp: return UUID(uuidString: "fbab5ed8-4aa6-4f53-8fb5-732660aa2e34")
@@ -279,8 +279,8 @@ public enum GarminWatchApp: String, CaseIterable, Identifiable, Codable, Hashabl
         }
     }
 
-    /// What the app reads beyond the values every app shows. Trio App shows the Primary Value
-    /// only; Loop App neither, and draws only Loop's colors, so it doesn't read Glucose Colors.
+    /// What the app reads beyond the values every app shows. Trio WatchAID shows the Primary Value
+    /// only; Loop WatchAID neither, and draws only Loop's colors, so it doesn't read Glucose Colors.
     public var payloadContent: GarminPayloadContent {
         switch self {
         case .trioApp: return [.primaryAttribute, .colorScheme, .forecast, .timeInRange, .running]
@@ -292,7 +292,7 @@ public enum GarminWatchApp: String, CaseIterable, Identifiable, Codable, Hashabl
     /// Each starts empty when opened.
     public var statusReply: GarminStatusReply { .always }
 
-    /// See `GarminWatchface.historySpan`. Trio App and Loop App get every reading the host has
+    /// See `GarminWatchface.historySpan`. Trio WatchAID and Loop WatchAID get every reading the host has
     /// (3 h); WatchControls shows only the newest.
     public var historySpan: TimeInterval {
         switch self {
@@ -501,7 +501,7 @@ public struct GarminWatchSettings: Codable, Hashable, Sendable {
     /// Whether `watchApp` gets data, whatever the watchface does; off is None in the settings.
     /// Off by default, as the app has to be installed on the watch first.
     public var isWatchAppEnabled: Bool = false
-    /// Trio App or Loop App only on its own host (`GarminWatchApp.fitting`).
+    /// Trio WatchAID or Loop WatchAID only on its own host (`GarminWatchApp.fitting`).
     public var watchApp: GarminWatchApp = .trioApp
     /// On by default, as Trio's home stats panel shows time in range by default.
     public var isTimeInRangeEnabled: Bool = true
@@ -586,7 +586,7 @@ public struct GarminWatchSettings: Codable, Hashable, Sendable {
         isWatchAppEnabled = value(.isWatchAppEnabled, or: defaults.isWatchAppEnabled)
         watchApp = value(.watchApp, or: defaults.watchApp)
         if let saved = (try? container.decodeIfPresent(GarminWatchApp.self, forKey: .watchface)) ?? nil {
-            // A watch app saved as the watchface: Complication, or Trio App or Loop App before they had a
+            // A watch app saved as the watchface: Complication, or Trio WatchAID or Loop WatchAID before they had a
             // setting of their own. It becomes the watch app, unless another already is, and gets data
             // if it did then. There was no watchface.
             if !isWatchAppEnabled {

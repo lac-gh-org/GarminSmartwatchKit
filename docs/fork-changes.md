@@ -28,7 +28,7 @@ through the host's dismissAction) on 2026-12-12.
 Wait until the first parts of dabear's PR #7 (watch commands) are in, so these
 don't add to its conflicts.
 
-1. **Trio App and Loop App** (6c9a494, split in two in 39f1de2, then a setting of their
+1. **Trio WatchAID and Loop WatchAID** (6c9a494, split in two in 39f1de2, then a setting of their
    own): the two sideloaded watch apps, with the host's full 3 h at 5-minute spacing.
    The host's own app is a choice under *Watch App*, next to Complication and
    Trio-WatchControls (4b), so it can be used with any watchface; a note says that both may use more
@@ -45,9 +45,9 @@ don't add to its conflicts.
    (his rule: no functionality from the host name when the delegate exposes it).
 4. **What is running**: the running override (Loop: preset) and temp target, as
    `override`, `overrideEnd`, `tempTarget` and `tempTargetEnd` in the first entry, for
-   display only and whether or not commands are on. Only Trio App and Loop App get
+   display only and whether or not commands are on. Only Trio WatchAID and Loop WatchAID get
    them, so needs 1.
-5. **Commands from Trio App and Loop App**: as with Complication and Trio-WatchControls in 4b,
+5. **Commands from Trio WatchAID and Loop WatchAID**: as with Complication and Trio-WatchControls in 4b,
    the chosen watch app is the command app, here only if it fits the host. Still one app,
    never two. Needs 1 and part 4b.
 
@@ -69,7 +69,7 @@ Add any host change here before committing it, so it reaches dabear's branches.
 
 ## Fork only, never upstream
 
-- The old Trio App entry (ce95517, c836811; another app than today's Trio App),
+- The old Trio App entry (ce95517, c836811; another app than today's Trio WatchAID),
   removed again in ff0a8d0: net zero.
 - 2c7dd81, reverted by 910df21: net zero.
 - 61ef5d2, the test helper rename after dabear's SmartwatchManager rework (his main

@@ -33,9 +33,9 @@ The first time commands are turned on for a watch and its command app. Trio is o
 
 | | Phone | Watch |
 |---|---|---|
-| 1 | "Pair Trio App on Forerunner 970 to send commands." **[Pair]** **[Cancel]** | |
-| 2 | "Open Trio App on Forerunner 970." | "Pair with Trio?" / "Only if you just started this on the phone" |
-| 3 | "Type the code from Trio App on the watch." 6 digits **[Check]** | **482 915** / "Type it in Trio" |
+| 1 | "Pair Trio WatchAID on Forerunner 970 to send commands." **[Pair]** **[Cancel]** | |
+| 2 | "Open Trio WatchAID on Forerunner 970." | "Pair with Trio?" / "Only if you just started this on the phone" |
+| 3 | "Type the code from Trio WatchAID on the watch." 6 digits **[Check]** | **482 915** / "Type it in Trio" |
 | 4 | "**Paired.** Commands are on." | "Done. Trio shows whether it worked." |
 | Wrong code | "**Wrong code. Not paired.** Start again: the watch will show a new code." | "Not paired" |
 | Wrong 3 times in a row | The same, and: "If you typed the code correctly, something may be interfering. Try again somewhere else." | "Not paired" |
@@ -281,7 +281,7 @@ signatures over their whole length; in Swift with `HMAC.isValidAuthenticationCod
 - Older watch apps, watchfaces and datafields get glucose as today. Version 1 commands are refused with
   "Update the watch app to send commands. Nothing was done."
 - Complication and WatchControls can't send commands until they support this: pairing screens, signed
-  commands, checked answers. Their author can be offered the Monkey C code from Trio App and Loop App, under a
+  commands, checked answers. Their author can be offered the Monkey C code from Trio WatchAID and Loop WatchAID, under a
   licence that fits. Their repositories have no licence, so nothing is copied from them.
 
 ## 10. PRs
@@ -292,7 +292,7 @@ signatures over their whole length; in Swift with `HMAC.isValidAuthenticationCod
 | – | Building PRs 1 and 2, and testing on one's own watch, with the test vectors and the simulated attacker test |
 | – | **A review by someone with cryptography experience, before PR 1 or 2 is merged into a shared branch or released** |
 | 1 | Kit: pairing and signing, together with 4b. Main never accepts an unsigned command |
-| 2 | Trio App and Loop App: the same on the watch |
+| 2 | Trio WatchAID and Loop WatchAID: the same on the watch |
 | 3 | Later: signed glucose, before boluses (part 5) |
 
 The kit's maintainer decides whether 1 is split, and whether the key storage should use LoopKit's `KeychainManager`. Its default lets
@@ -330,7 +330,7 @@ code gives RFC 5869's first test case. They have not been run in Swift or Monkey
 Input:
 
 ```
-app ID   fbab5ed8-4aa6-4f53-8fb5-732660aa2e34  (Trio App)
+app ID   fbab5ed8-4aa6-4f53-8fb5-732660aa2e34  (Trio WatchAID)
 host ID  101112131415161718191a1b1c1d1e1f
 sid      202122232425262728292a2b2c2d2e2f
 name     Trio

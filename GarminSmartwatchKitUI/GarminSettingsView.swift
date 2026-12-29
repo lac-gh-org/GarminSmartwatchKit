@@ -242,7 +242,7 @@ struct GarminSettingsView: View {
         )
     }
 
-    /// One watch app, whatever the watchface is, or none. Trio App and Loop App only on their own host.
+    /// One watch app, whatever the watchface is, or none. Trio WatchAID and Loop WatchAID only on their own host.
     private var watchAppSection: some View {
         let apps = GarminWatchApp.selectableCases(on: GarminSmartwatchManager.host)
         return Section {
@@ -258,12 +258,12 @@ struct GarminSettingsView: View {
         }
     }
 
-    /// Trio App and Loop App are described only on the host that offers them.
+    /// Trio WatchAID and Loop WatchAID are described only on the host that offers them.
     private func watchAppHelp(_ apps: [GarminWatchApp]) -> [String] {
         var paragraphs: [String] = []
         let hostApps = apps.filter { $0 == .trioApp || $0 == .loopApp }
         if hostApps.count > 1 {
-            paragraphs.append(LocalizedString("Trio App and Loop App have a graph, a glance and complications, and can send commands. They aren't in the Connect IQ store: sideload the one you use onto your watch.", comment: "Garmin watch app help: when either app can be chosen"))
+            paragraphs.append(LocalizedString("Trio WatchAID and Loop WatchAID have a graph, a glance and complications, and can send commands. They aren't in the Connect IQ store: sideload the one you use onto your watch.", comment: "Garmin watch app help: when either app can be chosen"))
         } else if let hostApp = hostApps.first {
             paragraphs.append(String(
                 format: LocalizedString("%@ has a graph, a glance and complications, and can send commands. It isn't in the Connect IQ store: sideload it onto your watch.", comment: "Garmin watch app help: the host's own app (its name)"),
@@ -388,7 +388,7 @@ struct GarminSettingsView: View {
     private var displayHelp: [String] {
         var paragraphs: [String] = []
         if model.settings.isWatchAppEnabled, model.settings.watchApp == .trioApp {
-            paragraphs.append(LocalizedString("Trio App shows Primary Value next to IOB on its main screen, and below IOB in its glance. It doesn't use Secondary Value.", comment: "Garmin display help: Trio App"))
+            paragraphs.append(LocalizedString("Trio WatchAID shows Primary Value next to IOB on its main screen, and below IOB in its glance. It doesn't use Secondary Value.", comment: "Garmin display help: Trio WatchAID"))
         }
         let primary = ListFormatter.localizedString(byJoining: apps(showing: .primaryAttribute))
         let secondary = ListFormatter.localizedString(byJoining: apps(showing: .secondaryAttribute))
@@ -410,7 +410,7 @@ struct GarminSettingsView: View {
         return paragraphs
     }
 
-    /// The chosen watchface, watch app and datafields that read `part`. Trio App has its own sentence.
+    /// The chosen watchface, watch app and datafields that read `part`. Trio WatchAID has its own sentence.
     private func apps(showing part: GarminPayloadContent) -> [String] {
         var apps: [String] = []
         let watchface = model.settings.watchface
@@ -456,7 +456,7 @@ struct GarminSettingsView: View {
             LocalizedString("The watch shows the share of readings below, in and above the range.", comment: "Garmin time in range help: what it shows"),
             LocalizedString("Period is the time counted: Today starts at midnight, Past 24 Hours is the last 24 hours. Range sets what counts as in range: Extended has a lower low limit than Standard.", comment: "Garmin time in range help: period and range")
         ]
-        // Only Trio App and Loop App read it, on their graph screen.
+        // Only Trio WatchAID and Loop WatchAID read it, on their graph screen.
         let watchApp = model.settings.watchApp
         if model.settings.isWatchAppEnabled, watchApp.payloadContent.contains(.timeInRange) {
             paragraphs.append(String(format: LocalizedString("%@ shows it along the bottom of its graph screen.", comment: "Garmin time in range help: where it shows (the watch app's name)"), watchApp.displayName))

@@ -10,11 +10,11 @@ It is derived from Trio's `GarminManager`, `GarminWatchState` and `GarminWatchSe
 
 - Sends glucose (with 2 h of history for SwissAlpine, the complication app and LoopGraph, readings at least 5 minutes apart whatever the CGM, 24 entries at most), trend, delta, IOB, COB, last loop, temp or scheduled basal, ISF, eventual glucose, sensitivity ratio and target to:
   - a watchface: Trio or SwissAlpine;
-  - one watch app, next to the watchface or instead of it: Trio App or Loop App (each only in its own host), Complication, Trio-WatchControls, or none;
+  - one watch app, next to the watchface or instead of it: Trio WatchAID or Loop WatchAID (each only in its own host), Complication, Trio-WatchControls, or none;
   - one datafield: Trio, SwissAlpine, [LoopGraph](https://github.com/elnjensen/LoopGraphDatafield) (Eric Jensen; not in the Connect IQ store, built and installed by the user), or none.
 - Each watch app gets only the parts it reads (LoopGraph: the forecast cone), and history only if it shows it.
 - **Watch commands, off by default** (*Enable Watch Commands*), from [Tai](https://github.com/mountrcg/Tai) and its Garmin v1 message format: log carbs, start and stop overrides and temp targets (in hosts that have them). Boluses and meal boluses are always refused.
-  - **One app:** only the command app's commands run. That is the watch app chosen under Watch App; with none, no app can send. Trio App is refused in Loop, and Loop App in Trio.
+  - **One app:** only the command app's commands run. That is the watch app chosen under Watch App; with none, no app can send. Trio WatchAID is refused in Loop, and Loop WatchAID in Trio.
   - **One watch:** commands run only from the command watch. With one watch chosen, turning commands on picks it; with several, the user does, and until then none can send. Removing or replacing the command watch leaves none picked; no other takes over. Glucose still goes to every watch.
   - Each host applies these rules only for itself. Only one app can run the pump, so with a second one on the phone (for testing, say), turn commands on only in the app that runs it.
   - The app and the watch are checked when a command arrives and again right before it runs. Turning commands off, changing the app or the watch, or deleting the plugin cancels commands that are still waiting.
