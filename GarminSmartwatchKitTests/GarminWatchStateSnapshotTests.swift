@@ -802,9 +802,10 @@ import Testing
     }
 
     @Test("Each watch app reads only its own part of the payload; the settings count the chosen watchface and datafields") func payloadContent() {
-        for watchface in GarminWatchface.allCases {
+        for watchface in GarminWatchface.selectableCases {
             #expect(watchface.payloadContent == [.attributes, .colorScheme])
         }
+        #expect(GarminWatchface.none.payloadContent.isEmpty)
         #expect(GarminWatchApp.trioApp.payloadContent == [.primaryAttribute, .colorScheme, .forecast, .timeInRange, .running], "The Primary Value only")
         #expect(GarminWatchApp.loopApp.payloadContent == [.forecast, .timeInRange, .running], "It draws only Loop's colors")
         #expect(GarminWatchState.keys(for: .primaryAttribute) == ["displayPrimaryAttributeChoice"])
@@ -828,6 +829,8 @@ import Testing
         #expect(settings.payloadContent == .all, "The watch app counts next to the watchface")
         settings.isWatchAppEnabled = false
         #expect(settings.payloadContent == [.attributes, .colorScheme], "Not while it's off")
+        settings.watchface = .none
+        #expect(settings.payloadContent.isEmpty, "Nothing chosen reads the display settings")
     }
 
     // MARK: - Trio WatchAID and Loop WatchAID
@@ -869,7 +872,8 @@ import Testing
         #expect(GarminWatchApp.selectableCases(on: .trio) == [.trioApp, .complication, .watchControls])
         #expect(GarminWatchApp.selectableCases(on: .loop) == [.loopApp, .complication, .watchControls])
         #expect(GarminWatchApp.selectableCases(on: .unknown) == [.trioApp, .loopApp, .complication, .watchControls])
-        #expect(GarminWatchface.allCases == [.trio, .swissalpine])
+        #expect(GarminWatchface.selectableCases == [.trio, .swissalpine])
+        #expect(GarminWatchface.none.watchfaceUUID == nil)
     }
 
     @Test("The app is corrected only when it is the other host's") func fittingWatchApp() {
@@ -984,12 +988,13 @@ import Testing
         let settings = try JSONDecoder().decode(GarminWatchSettings.self, from: saved)
         #expect(settings.watchApp == .loopApp)
         #expect(settings.isWatchAppEnabled == gotData)
-        #expect(settings.watchface == .trio, "The default, without data: there was no watchface")
+        #expect(settings.watchface == .none, "There was no watchface")
         #expect(settings.isWatchfaceDataEnabled == false)
         #expect(settings.datafield == .swissalpine)
 
-        // Only once: the watchface can then be turned on next to the app, and saved.
+        // Only once: the watchface can then be chosen next to the app, and saved.
         var both = settings
+        both.watchface = .trio
         both.isWatchfaceDataEnabled = true
         #expect(try JSONDecoder().decode(GarminWatchSettings.self, from: JSONEncoder().encode(both)) == both)
     }
@@ -1000,7 +1005,7 @@ import Testing
         let settings = try JSONDecoder().decode(GarminWatchSettings.self, from: saved)
         #expect(settings.watchApp == .complication)
         #expect(settings.isWatchAppEnabled == gotData)
-        #expect(settings.watchface == .trio, "The default, without data: there was no watchface")
+        #expect(settings.watchface == .none, "There was no watchface")
         #expect(settings.isWatchfaceDataEnabled == false)
         #expect(settings.datafield == .swissalpine)
         #expect(try JSONDecoder().decode(GarminWatchSettings.self, from: JSONEncoder().encode(settings)) == settings, "Only once")

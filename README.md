@@ -9,8 +9,8 @@ It is derived from Trio's `GarminManager`, `GarminWatchState` and `GarminWatchSe
 ## What it does
 
 - Sends glucose (with 2 h of history for SwissAlpine, the complication app and LoopGraph, readings at least 5 minutes apart whatever the CGM, 24 entries at most), trend, delta, IOB, COB, last loop, temp or scheduled basal, ISF, eventual glucose, sensitivity ratio and target to:
-  - a watchface: Trio or SwissAlpine;
-  - one watch app, next to the watchface or instead of it: Trio WatchAID or Loop WatchAID (each only in its own host), Complication, Trio-WatchControls, or none;
+  - a watchface: Trio, SwissAlpine, or none;
+  - one watch app, next to the watchface or instead of it: Trio WatchAID or Loop WatchAID (each only in its own host), Trio Complication, Trio-WatchControls, or none;
   - one datafield: Trio, SwissAlpine, [LoopGraph](https://github.com/elnjensen/LoopGraphDatafield) (Eric Jensen; not in the Connect IQ store, built and installed by the user), or none.
 - Each watch app gets only the parts it reads (LoopGraph: the forecast cone), and history only if it shows it.
 - **Watch commands, off by default** (*Enable Watch Commands*), from [Tai](https://github.com/mountrcg/Tai) and its Garmin v1 message format: log carbs, start and stop overrides and temp targets (in hosts that have them). Boluses and meal boluses are always refused.
@@ -21,7 +21,7 @@ It is derived from Trio's `GarminManager`, `GarminWatchState` and `GarminWatchSe
   - A command older than 30 s, or more than 5 s ahead of the phone's clock, is refused. A repeated request gets the first answer again and doesn't run twice.
   - The answer goes only to the app that asked. Only the command app on the command watch gets the preset list; an app that may no longer send commands is told they are off, and keeps getting glucose.
   - The host applies its own limits, such as the maximum carb entry.
-- Settings: watches (chosen in Garmin Connect), watch apps, commands, display values and glucose colours. Complication saved as the watchface by an earlier version becomes the watch app, with Send to Watchface off.
+- Settings: watches (chosen in Garmin Connect), watch apps, commands, display values and glucose colours. Trio Complication saved as the watchface by an earlier version becomes the watch app, with no watchface.
 - Logs go to the host's device log.
 
 ## Using it

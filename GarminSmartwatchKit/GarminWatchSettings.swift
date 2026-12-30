@@ -180,11 +180,19 @@ public enum GarminWatchface: String, CaseIterable, Identifiable, Codable, Hashab
 
     case trio
     case swissalpine
+    /// Neither: any other watchface.
+    case none
+
+    /// The watchfaces the user can choose; None is offered apart.
+    public static var selectableCases: [GarminWatchface] {
+        allCases.filter { $0 != .none }
+    }
 
     public var displayName: String {
         switch self {
         case .trio: return LocalizedString("Trio", comment: "Garmin watchface: Trio")
         case .swissalpine: return LocalizedString("Swissalpine", comment: "Garmin watchface: SwissAlpine")
+        case .none: return LocalizedString("None", comment: "Garmin watchface: none")
         }
     }
 
@@ -193,12 +201,13 @@ public enum GarminWatchface: String, CaseIterable, Identifiable, Codable, Hashab
         switch self {
         case .trio: return UUID(uuidString: "7a121867-140e-41ba-9982-2e82e2aa6579")
         case .swissalpine: return UUID(uuidString: "4cea4efd-4aaf-4db4-8891-ef36dde14303")
+        case .none: return nil
         }
     }
 
     /// What the watchface reads beyond the values every app shows. Trio's help text has both
     /// show the Primary and Secondary Value.
-    public var payloadContent: GarminPayloadContent { [.attributes, .colorScheme] }
+    public var payloadContent: GarminPayloadContent { self == .none ? [] : [.attributes, .colorScheme] }
 
     /// A watchface keeps what it was sent.
     public var statusReply: GarminStatusReply { .whenChanged }
@@ -210,7 +219,7 @@ public enum GarminWatchface: String, CaseIterable, Identifiable, Codable, Hashab
     /// that.
     public var historySpan: TimeInterval {
         switch self {
-        case .trio: return 0
+        case .trio, .none: return 0
         case .swissalpine: return 2 * 60 * 60
         }
     }
@@ -220,7 +229,7 @@ public enum GarminWatchface: String, CaseIterable, Identifiable, Codable, Hashab
     public var maxEntries: Int? {
         switch self {
         case .swissalpine: return 24
-        case .trio: return nil
+        case .trio, .none: return nil
         }
     }
 
@@ -264,7 +273,7 @@ public enum GarminWatchApp: String, CaseIterable, Identifiable, Codable, Hashabl
         switch self {
         case .trioApp: return LocalizedString("Trio WatchAID", comment: "Garmin watch app: Trio WatchAID, for Trio")
         case .loopApp: return LocalizedString("Loop WatchAID", comment: "Garmin watch app: Loop WatchAID, for Loop")
-        case .complication: return LocalizedString("Complication", comment: "Garmin watch app: complications")
+        case .complication: return "Trio Complication"
         case .watchControls: return "Trio-WatchControls"
         }
     }
@@ -496,7 +505,8 @@ public struct GarminWatchSettings: Codable, Hashable, Sendable {
     public var primaryAttributeChoice: GarminPrimaryAttributeChoice = .cob
     public var secondaryAttributeChoice: GarminSecondaryAttributeChoice = .tbr
     public var glucoseColorScheme: GarminGlucoseColorScheme = .staticColor
-    /// Off while the user switches watchfaces on the watch, or uses only a watch app or datafield.
+    /// Off while the user switches watchfaces on the watch, and with None, so that a version
+    /// without None sends to no watchface either.
     public var isWatchfaceDataEnabled: Bool = true
     /// Whether `watchApp` gets data, whatever the watchface does; off is None in the settings.
     /// Off by default, as the app has to be installed on the watch first.
@@ -540,7 +550,8 @@ public struct GarminWatchSettings: Codable, Hashable, Sendable {
     /// watchface counts even while Send to Watchface is off, as that is often only while
     /// the user switches watchfaces on the watch.
     public var chosenApps: [GarminChosenApp] {
-        var apps: [GarminChosenApp] = [.watchface(watchface)]
+        var apps: [GarminChosenApp] = []
+        if watchface != .none { apps.append(.watchface(watchface)) }
         if isWatchAppEnabled { apps.append(.watchApp(watchApp)) }
         if datafield != .none { apps.append(.datafield(datafield)) }
         return apps
@@ -589,6 +600,7 @@ public struct GarminWatchSettings: Codable, Hashable, Sendable {
             // A watch app saved as the watchface: Complication, or Trio WatchAID or Loop WatchAID before they had a
             // setting of their own. It becomes the watch app, unless another already is, and gets data
             // if it did then. There was no watchface.
+            watchface = .none
             if !isWatchAppEnabled {
                 watchApp = saved
                 isWatchAppEnabled = isWatchfaceDataEnabled
